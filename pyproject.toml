@@ -1,0 +1,49 @@
+[project]
+name = "invoice-approval"
+version = "0.1.0"
+description = "Reads invoices, matches them against purchase orders and sends uncertain ones to a person"
+readme = "README.md"
+authors = [
+    { name = "Felix Klavetoft", email = "362084852+Felix-Klavetoft@users.noreply.github.com" }
+]
+requires-python = ">=3.15"
+dependencies = [
+    "fastapi>=0.169.0",
+    "httpx2>=2.18.2",
+    "jinja2==3.1.6",
+    "pillow>=13.0.0",
+    "psycopg[binary]==3.3.11",
+    "pydantic>=2.14.4",
+    "pyjwt[crypto]==2.15.1",
+    "pypdfium2>=5.16.1",
+    "reportlab>=5.2.0",
+    "uvicorn>=0.58.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "pyyaml>=6.0.5",
+    "types-pyyaml>=6.0.12.20261226",
+    "types-reportlab>=5.1.3.20261226",
+]
+
+[tool.pytest]
+testpaths = ["tests"]
+
+[tool.pyright]
+typeCheckingMode = "strict"
+extraPaths = [".", "src"]
+reportMissingModuleSource = "error"
+reportUnnecessaryTypeIgnoreComment = "error"
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = ["CPY", "D"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/test_*.py" = ["PLR2004", "S101"]

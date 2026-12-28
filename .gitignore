@@ -1,0 +1,17 @@
+__pycache__/
+*.py[oc]
+.venv/
+dist/
+.DS_Store
+.env
+.env.admin
+.env.gateway
+.env.delivery
+/test-issuer/
+/samples*/
+/inbox/
+/exports/
+/report.txt
+/logic-apps-runtime/
+/power-fx-tools/
+/.new-settings.*
