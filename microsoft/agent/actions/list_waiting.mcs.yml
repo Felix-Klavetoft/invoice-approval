@@ -1,0 +1,10 @@
+kind: TaskDialog
+modelDisplayName: "List waiting"
+modelDescription: "List every invoice that waits for a person to decide. Use it also when the person asks if there is anything to do or to look at."
+action:
+  kind: InvokeConnectorTaskAction
+  connectionReference: "<connection reference of the work connector>"
+  connectionProperties:
+    mode: Invoker
+  operationId: get_waiting_invoices_invoices_waiting_get
+outputMode: All

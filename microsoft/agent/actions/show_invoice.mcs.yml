@@ -1,0 +1,15 @@
+kind: TaskDialog
+inputs:
+  - kind: AutomaticTaskInput
+    propertyName: invoice_number
+    description: "The number of the invoice, as the person wrote it."
+    shouldPromptUser: true
+modelDisplayName: "Show invoice"
+modelDescription: "Show the state and the history of one invoice: the supplier, the date, the total, who approved it and when, and why it was stopped or rejected."
+action:
+  kind: InvokeConnectorTaskAction
+  connectionReference: "<connection reference of the work connector>"
+  connectionProperties:
+    mode: Invoker
+  operationId: get_status_invoices_status_get
+outputMode: All

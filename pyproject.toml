@@ -35,6 +35,34 @@ dev = [
 [tool.pytest]
 testpaths = ["tests"]
 
+[tool.importlinter]
+root_packages = ["invoice_approval", "integration", "simulated_foundry", "status_questions", "tests"]
+
+[[tool.importlinter.contracts]]
+name = "import-linter finds no module or package directly under invoice_approval without a layer"
+type = "layers"
+containers = ["invoice_approval"]
+layers = ["approval_page", "core_service | export | inbox | local_issuer | processing | sample_email | sample_invoices | status_agent", "live_mode | local_mode", "sign_in", "approval | status", "matching", "sources", "caller | emails | reading", "rules", "records", "confidence | database"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "import-linter finds no import of tests, integration, simulated_foundry or status_questions in invoice_approval"
+type = "forbidden"
+source_modules = ["invoice_approval"]
+forbidden_modules = ["integration", "simulated_foundry", "status_questions", "tests"]
+
+[[tool.importlinter.contracts]]
+name = "import-linter finds no import of the core service or another program in the approval page"
+type = "forbidden"
+source_modules = ["invoice_approval.approval_page"]
+forbidden_modules = ["invoice_approval.core_service", "invoice_approval.export", "invoice_approval.inbox", "invoice_approval.processing", "invoice_approval.sample_email", "invoice_approval.sample_invoices", "invoice_approval.status_agent"]
+
+[[tool.importlinter.contracts]]
+name = "import-linter finds no way from the status agent or the approval page to the database"
+type = "forbidden"
+source_modules = ["invoice_approval.approval_page", "invoice_approval.status_agent"]
+forbidden_modules = ["invoice_approval.database"]
+
 [tool.pyright]
 typeCheckingMode = "strict"
 extraPaths = [".", "src"]

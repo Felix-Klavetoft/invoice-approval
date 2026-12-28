@@ -1,0 +1,9 @@
+kind: AdaptiveDialog
+modelDescription: "The person writes about something else than the status of invoices, or only says thanks or goodbye."
+beginDialog:
+  kind: OnRecognizedIntent
+  id: main
+  actions:
+    - kind: SendActivity
+      id: send_other_subject
+      activity: "I answer questions about the status of invoices, such as which ones are waiting, or where one invoice is."

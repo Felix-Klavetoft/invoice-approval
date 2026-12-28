@@ -1,0 +1,27 @@
+kind: TaskDialog
+inputs:
+  - kind: AutomaticTaskInput
+    propertyName: supplier
+    description: "The name of the supplier, or a part of it, as the person wrote it."
+    shouldPromptUser: false
+  - kind: AutomaticTaskInput
+    propertyName: state
+    description: "received means that the invoice has come in and has not been read. read means that it has been read and not been matched with its order. waiting_for_person means that a person has to decide. failed means that the invoice could not be handled. It is one of received, read, waiting_for_person, approved, rejected, failed."
+    shouldPromptUser: false
+  - kind: AutomaticTaskInput
+    propertyName: issued_from
+    description: "The first date of issue, such as 2026-03-01."
+    shouldPromptUser: false
+  - kind: AutomaticTaskInput
+    propertyName: issued_to
+    description: "The last date of issue, such as 2026-03-31."
+    shouldPromptUser: false
+modelDisplayName: "Find invoices"
+modelDescription: "Find invoices by supplier, state or date of issue. Also answers how many there are."
+action:
+  kind: InvokeConnectorTaskAction
+  connectionReference: "<connection reference of the work connector>"
+  connectionProperties:
+    mode: Invoker
+  operationId: get_invoices_invoices_get
+outputMode: All

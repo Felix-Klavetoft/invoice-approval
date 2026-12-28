@@ -1,0 +1,9 @@
+kind: AdaptiveDialog
+modelDescription: "The person asks about one invoice without its number, such as with the word it."
+beginDialog:
+  kind: OnRecognizedIntent
+  id: main
+  actions:
+    - kind: SendActivity
+      id: send_which_invoice
+      activity: "Which invoice do you mean? Ask again with its number."
