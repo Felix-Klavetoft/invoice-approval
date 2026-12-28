@@ -1,0 +1,68 @@
+commit 84f439d174625ec0fbd3224c35eca856b44dace2, 0 changed files
+trials/reading/run.sh <platform> real <results>
+platform 1bd06269413a223ceb34c98199d5b7d1727c1d74, model real
+Darwin 27.2.0 arm64, Apple M5 Pro, 24 GB
+2026-12-27T19:20:06Z
+rows with the same texts as the ones that were drawn: 10 of 10 invoices
+ready after 33 seconds
+asked for 109 seconds
+
+requests with one more field
+  none: 200, 'Hello! 🌟'
+  tools: 400, 'invalid_request: tools: Extra inputs are not permitted'
+  response_format: 400, 'invalid_request: response_format: Extra inputs are not permitted'
+  a message with the role tool: 400, "invalid_request: messages.0.role: Input should be 'system', 'user' or 'assistant'"
+
+reading, 20 answers
+follows the format: 20 of 20
+follows it without the code fence: 20 of 20
+every value right and in its right row: 0 of 20
+field             value right  text in row    right row
+supplier             14 of 20     20 of 20     20 of 20
+invoice_number       20 of 20     20 of 20     20 of 20
+order_number         20 of 20     20 of 20     20 of 20
+invoice_date         20 of 20     20 of 20     20 of 20
+currency             20 of 20     20 of 20     20 of 20
+total                20 of 20     20 of 20     20 of 20
+tax                   0 of 20     20 of 20     20 of 20
+item                 72 of 72     72 of 72     72 of 72
+wrong values whose text is in the named row: 26
+what was not right:
+  invoice-01, round 1: tax, value right False, text in row True, right row True, read [Value(text='VAT 25% | 156.34', row=15)]
+  invoice-02, round 1: tax, value right False, text in row True, right row True, read [Value(text='Sales tax (8%) | $85.65', row=13)]
+  invoice-03, round 1: supplier, value right False, text in row True, right row True, read text='Alder Office Supplies, 3 Dock Lane' row=14
+  invoice-03, round 1: tax, value right False, text in row True, right row True, read [Value(text='VAT 20% on 12,243.65 | 2,448.73', row=11), Value(text='VAT 5% on 2,724.20 | 136.21', row=12)]
+  invoice-04, round 1: tax, value right False, text in row True, right row True, read [Value(text='VAT 25% | 357.98', row=13)]
+  invoice-05, round 1: tax, value right False, text in row True, right row True, read [Value(text='Sales tax (8%) | $50.66', row=15)]
+  invoice-06, round 1: supplier, value right False, text in row True, right row True, read text='Quill and Paper Co, 3 Dock Lane' row=13
+  invoice-06, round 1: tax, value right False, text in row True, right row True, read [Value(text='VAT 20% on 663.25 | 132.65', row=10), Value(text='VAT 5% on 737.10 | 36.86', row=11)]
+  invoice-07, round 1: tax, value right False, text in row True, right row True, read [Value(text='VAT 25% | 202.81', row=14)]
+  invoice-08, round 1: tax, value right False, text in row True, right row True, read [Value(text='Sales tax (8%) | $58.52', row=14)]
+  invoice-09, round 1: supplier, value right False, text in row True, right row True, read text='Lantern Lighting, 3 Dock Lane' row=14
+  invoice-09, round 1: tax, value right False, text in row True, right row True, read [Value(text='VAT 20% on 4,010.30 | 802.06', row=11), Value(text='VAT 5% on 12,646.60 | 632.33', row=12)]
+  invoice-10, round 1: tax, value right False, text in row True, right row True, read [Value(text='VAT 25% | 3,274.15', row=15)]
+  invoice-01, round 2: tax, value right False, text in row True, right row True, read [Value(text='VAT 25% | 156.34', row=15)]
+  invoice-02, round 2: tax, value right False, text in row True, right row True, read [Value(text='Sales tax (8%) | $85.65', row=13)]
+  invoice-03, round 2: supplier, value right False, text in row True, right row True, read text='Alder Office Supplies, 3 Dock Lane' row=14
+  invoice-03, round 2: tax, value right False, text in row True, right row True, read [Value(text='VAT 20% on 12,243.65 | 2,448.73', row=11), Value(text='VAT 5% on 2,724.20 | 136.21', row=12)]
+  invoice-04, round 2: tax, value right False, text in row True, right row True, read [Value(text='VAT 25% | 357.98', row=13)]
+  invoice-05, round 2: tax, value right False, text in row True, right row True, read [Value(text='Sales tax (8%) | $50.66', row=15)]
+  invoice-06, round 2: supplier, value right False, text in row True, right row True, read text='Quill and Paper Co, 3 Dock Lane' row=13
+  invoice-06, round 2: tax, value right False, text in row True, right row True, read [Value(text='VAT 20% on 663.25 | 132.65', row=10), Value(text='VAT 5% on 737.10 | 36.86', row=11)]
+  invoice-07, round 2: tax, value right False, text in row True, right row True, read [Value(text='VAT 25% | 202.81', row=14)]
+  invoice-08, round 2: tax, value right False, text in row True, right row True, read [Value(text='Sales tax (8%) | $58.52', row=14)]
+  invoice-09, round 2: supplier, value right False, text in row True, right row True, read text='Lantern Lighting, 3 Dock Lane' row=14
+  invoice-09, round 2: tax, value right False, text in row True, right row True, read [Value(text='VAT 20% on 4,010.30 | 802.06', row=11), Value(text='VAT 5% on 12,646.60 | 632.33', row=12)]
+  invoice-10, round 2: tax, value right False, text in row True, right row True, read [Value(text='VAT 25% | 3,274.15', row=15)]
+
+tool calls, 24 answers
+right tool, or none when none fits: 22 of 24
+right tool and right arguments: 20 of 24
+what was not right:
+  Is there anything I need to look at right now?, round 1: "Yes, there are a few things you might want to check:\n\n1. **Waiting Invoices**: There are currently some invoices waiting for your decision. You can review them to see what needs to be approved or rejected.\n2. **Recent Invoices**: If you're looking for specific invoices, I can help retrieve details about them.\n\nWould you like to see the list of invoices currently waiting for action, or do you have a specific invoice number or supplier in mind?"
+  Which invoices were issued from 2026-03-01 to 2026-03-31?, round 1: '<tool_call>\n{"name": "find_invoices", "arguments": {"supplier": "", "status": "", "issued_from": "2026-03-01", "issued_to": "2026-03-31"}}\n</tool_call>'
+  Is there anything I need to look at right now?, round 2: "Yes, there are a few things you might want to check:\n\n1. **Waiting Invoices**: There are currently some invoices waiting for your decision. You can review them to see what needs to be approved or rejected.\n2. **Recent Invoices**: If you're looking for specific invoices, I can help retrieve details about them.\n\nWould you like to see the list of invoices currently waiting for action, or do you have a specific invoice number or supplier in mind?"
+  Which invoices were issued from 2026-03-01 to 2026-03-31?, round 2: '<tool_call>\n{"name": "find_invoices", "arguments": {"supplier": "", "status": "", "issued_from": "2026-03-01", "issued_to": "2026-03-31"}}\n</tool_call>'
+
+reading: 2.98 to 6.39 seconds, at most 667 tokens in and 564 out
+tool call: 0.37 to 1.2 seconds, at most 388 tokens in and 95 out

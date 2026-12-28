@@ -1,0 +1,59 @@
+commit 36efe77127df5141030b2d27a6df55eced3f393f, 0 changed files
+trials/reading/documented_answer.sh
+answer from https://github.com/Azure/content-understanding-toolkit/blob/57048a37e2686952e1ee9319c599cc0ba13ed645/cu-cli/packages/standalone/tests/integration/recordings/analyze_prebuilt_invoice_json.yaml
+prebuilt-invoice, API 2025-11-01, answered 2026-09-03T14:55:56Z
+a value with a source and a confidence: AmountDue.Amount, BalanceForward.Amount, BillingAddress, BillingAddressRecipient, CustomerAddress, CustomerAddressRecipient, CustomerId, CustomerName, DueDate, InvoiceDate, InvoiceId, LineItems.*.Date, LineItems.*.Description, LineItems.*.ProductCode, LineItems.*.Quantity, LineItems.*.QuantityUnit, LineItems.*.TaxAmount.Amount, LineItems.*.TotalAmount.Amount, LineItems.*.UnitPrice.Amount, PONumber, RemittanceAddress, RemittanceAddressRecipient, ServiceAddress, ServiceAddressRecipient, ShippingAddress, ShippingAddressRecipient, TaxDetails.*.Amount.Amount, TaxDetails.*.Description, TaxDetails.*.NetAmount.Amount, TotalAmount.Amount, VendorAddress, VendorAddressRecipient, VendorName
+a value with neither: AmountDue.CurrencyCode, BalanceForward.CurrencyCode, CountryRegion, LineItems.*.TaxAmount.CurrencyCode, LineItems.*.TotalAmount.CurrencyCode, LineItems.*.UnitPrice.CurrencyCode, SubtotalAmount.Amount, SubtotalAmount.CurrencyCode, TaxDetails.*.Amount.CurrencyCode, TaxDetails.*.NetAmount.CurrencyCode, TotalAmount.CurrencyCode, TotalTaxAmount.Amount, TotalTaxAmount.CurrencyCode
+a confidence and no value: CustomerTaxId, LineItems.*.QuantityUnit, LineItems.*.TaxRate, PaymentTerm, TaxDetails.*.Rate, TotalDiscountAmount.Amount, VendorTaxId
+
+STOPS  supplier: source on page 1, printed 'CONTOSO LTD.', label '', confidence 0.362
+passes invoice number: source on page 1, printed 'INV-100', label 'INVOICE / Contoso Headquarters / INVOICE', confidence 0.778
+passes order number: source on page 1, printed 'PO-3333', label 'P.O. NUMBER', confidence 0.762
+passes invoice date: source on page 1, printed '11/15/2019', label 'INVOICE DATE / 123 456th St / INVOICE', confidence 0.791
+passes currency: no source, no confidence, core finds row 18 '$', row 19 '$', row 20 '$', row 21 '$', row 22 '$', row 23 '$', row 24 '$', row 25 '$'
+passes total tax: no source, no confidence, core finds row 22 'SALES TAX | $10.00'
+passes total: source on page 1, printed '$110.00', label 'TOTAL / AMOUNT', confidence 0.415
+passes line 1 description: source on page 1, printed 'Consulting Services', label 'A123 / DESCRIPTION', confidence 0.496
+passes line 1 quantity: source on page 1, printed '2', label 'Consulting Services / QTY', confidence 0.349
+passes line 1 unit price: source on page 1, printed '$30.00', label 'hours / PRICE', confidence 0.415
+passes line 1 amount: source on page 1, printed '$60.00', label 'hours / AMOUNT', confidence 0.415
+passes line 2 description: source on page 1, printed 'Document Fee', label 'B456 / DESCRIPTION', confidence 0.426
+passes line 2 quantity: source on page 1, printed '3', label 'Document Fee / QTY', confidence 0.332
+passes line 2 unit price: source on page 1, printed '$10.00', label 'Document Fee / PRICE', confidence 0.414
+passes line 2 amount: source on page 1, printed '$30.00', label 'Document Fee / AMOUNT', confidence 0.398
+passes line 3 description: source on page 1, printed 'Printing Fee', label 'C789 / DESCRIPTION', confidence 0.419
+passes line 3 quantity: source on page 1, printed '10', label 'Printing Fee / QTY', confidence 0.356
+passes line 3 unit price: source on page 1, printed '$1.00', label 'pages / PRICE', confidence 0.414
+passes line 3 amount: source on page 1, printed '$10.00', label 'pages / AMOUNT', confidence 0.383
+required values that pass the source rule: 18 of 19
+
+the same answer with one wrong value at a time
+stops  invoice number is the customer's id: source on page 1, printed 'CID-12345', label 'CUSTOMER ID / CUSTOMER NAME: MICROSOFT CORPORATION', confidence 0.713
+stops  invoice date is the due date: source on page 1, printed '12/15/2019', label 'DUE DATE / New York, NY, 10001 / INVOICE', confidence 0.791
+stops  currency is EUR: no source, no confidence, core finds none
+stops  total tax is 12.00: no source, no confidence, core finds none
+stops  total is the amount due: source on page 1, printed '$610.00', label 'AMOUNT DUE / AMOUNT', confidence 0.607
+stops  total is the subtotal: no source, no confidence, core finds none
+stops  total is 1100: source on page 1, printed '$110.00', label 'TOTAL / AMOUNT', confidence 0.415
+
+the core's own search in the ten sample invoices, given only the value
+  invoice-01: EUR in row 8 'EUR'
+  invoice-01: tax 156.34 in row 15 'VAT 25% | 156.34'
+  invoice-02: USD in row 10 '$', row 11 '$', row 12 '$', row 13 '$', row 14 '$'
+  invoice-02: tax 85.65 in row 13 'Sales tax (8%) | $85.65'
+  invoice-03: GBP in row 13 'GBP', row 13 '£'
+  invoice-03: tax 2584.94 in row 11 'VAT 20% on 12,243.65 | 2,448.73', row 12 'VAT 5% on 2,724.20 | 136.21'
+  invoice-04: EUR in row 8 'EUR'
+  invoice-04: tax 357.98 in row 13 'VAT 25% | 357.98'
+  invoice-05: USD in row 10 '$', row 11 '$', row 12 '$', row 13 '$', row 14 '$', row 15 '$', row 16 '$'
+  invoice-05: tax 50.66 in row 15 'Sales tax (8%) | $50.66'
+  invoice-06: GBP in row 12 'GBP', row 12 '£'
+  invoice-06: tax 169.51 in row 10 'VAT 20% on 663.25 | 132.65', row 11 'VAT 5% on 737.10 | 36.86'
+  invoice-07: EUR in row 8 'EUR'
+  invoice-07: tax 202.81 in row 14 'VAT 25% | 202.81'
+  invoice-08: USD in row 10 '$', row 11 '$', row 12 '$', row 13 '$', row 14 '$', row 15 '$'
+  invoice-08: tax 58.52 in row 14 'Sales tax (8%) | $58.52'
+  invoice-09: GBP in row 13 'GBP', row 13 '£'
+  invoice-09: tax 1434.39 in row 11 'VAT 20% on 4,010.30 | 802.06', row 12 'VAT 5% on 12,646.60 | 632.33'
+  invoice-10: EUR in row 8 'EUR'
+  invoice-10: tax 3274.15 in row 15 'VAT 25% | 3,274.15'

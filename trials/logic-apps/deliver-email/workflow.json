@@ -1,0 +1,67 @@
+{
+  "kind": "Stateful",
+  "definition": {
+    "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+    "contentVersion": "1.0.0.0",
+    "triggers": {
+      "When_an_email_arrives": {
+        "type": "Request",
+        "kind": "Http",
+        "inputs": {
+          "method": "POST",
+          "schema": {
+            "type": "object",
+            "required": ["id", "attachments"],
+            "properties": {
+              "id": { "type": "string" },
+              "attachments": { "type": "array" }
+            }
+          }
+        }
+      }
+    },
+    "actions": {
+      "Has_an_attachment": {
+        "type": "If",
+        "expression": {
+          "and": [{ "greater": ["@length(triggerBody()?['attachments'])", 0] }]
+        },
+        "actions": {
+          "Hand_in_the_email": {
+            "type": "Http",
+            "inputs": {
+              "method": "POST",
+              "uri": "@{appsetting('CORE_URL')}/emails",
+              "body": "@triggerBody()"
+            },
+            "runAfter": {}
+          },
+          "Answer_handed_in": {
+            "type": "Response",
+            "kind": "Http",
+            "inputs": {
+              "statusCode": 202,
+              "body": "@body('Hand_in_the_email')"
+            },
+            "runAfter": { "Hand_in_the_email": ["Succeeded"] }
+          }
+        },
+        "else": {
+          "actions": {
+            "Answer_no_attachment": {
+              "type": "Response",
+              "kind": "Http",
+              "inputs": {
+                "statusCode": 200,
+                "body": { "result": "no attachment" }
+              },
+              "runAfter": {}
+            }
+          }
+        },
+        "runAfter": {}
+      }
+    },
+    "outputs": {}
+  }
+}

@@ -1,0 +1,9 @@
+commit d94973337af3996349fad8c3b2e55433a847cc98, 0 changed files
+python -m trials.reading.after_the_run trials/reading/results/2026-12-27
+
+decided after the run, from the same answers
+invoices with the same answer in both rounds: 10 of 10
+questions with the same answer in both rounds: 12 of 12
+tax right when code takes it from the named rows: 20 of 20
+supplier right when matched with the ten names: 20 of 20
+tool calls right when empty arguments are left out: 22 of 24

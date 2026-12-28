@@ -1,0 +1,7 @@
+{
+  "name": "trial-logic-apps",
+  "private": true,
+  "dependencies": {
+    "azurite": "3.38.0"
+  }
+}

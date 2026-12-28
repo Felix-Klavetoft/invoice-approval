@@ -1,0 +1,125 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "Invoice work",
+    "description": "Lists the invoices that wait for a person and approves them.",
+    "version": "1.0"
+  },
+  "host": "invoices.example.com",
+  "basePath": "/",
+  "schemes": ["https"],
+  "consumes": ["application/json"],
+  "produces": ["application/json"],
+  "paths": {
+    "/invoices/waiting": {
+      "get": {
+        "operationId": "ListWaitingInvoices",
+        "summary": "List waiting invoices",
+        "description": "Lists the invoices that wait for a person.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The waiting invoices.",
+            "schema": {
+              "type": "array",
+              "items": { "$ref": "#/definitions/Invoice" }
+            }
+          }
+        }
+      }
+    },
+    "/invoices/{invoiceId}/approval": {
+      "post": {
+        "operationId": "ApproveInvoice",
+        "summary": "Approve an invoice",
+        "description": "Approves the version of the invoice that the person saw.",
+        "parameters": [
+          {
+            "name": "invoiceId",
+            "in": "path",
+            "required": true,
+            "type": "string",
+            "description": "The id of the invoice.",
+            "x-ms-summary": "Invoice id",
+            "x-ms-url-encoding": "single"
+          },
+          {
+            "name": "approval",
+            "in": "body",
+            "required": true,
+            "schema": { "$ref": "#/definitions/Approval" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The approved invoice.",
+            "schema": { "$ref": "#/definitions/Invoice" }
+          },
+          "409": {
+            "description": "The invoice has changed since the person saw it."
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "Invoice": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The id of the invoice.",
+          "x-ms-summary": "Id"
+        },
+        "supplier": {
+          "type": "string",
+          "description": "The name of the supplier.",
+          "x-ms-summary": "Supplier"
+        },
+        "total": {
+          "type": "number",
+          "description": "The total amount.",
+          "x-ms-summary": "Total"
+        },
+        "version": {
+          "type": "integer",
+          "format": "int32",
+          "description": "The version of the invoice.",
+          "x-ms-summary": "Version"
+        },
+        "state": {
+          "type": "string",
+          "description": "The state of the invoice.",
+          "x-ms-summary": "State"
+        }
+      }
+    },
+    "Approval": {
+      "type": "object",
+      "required": ["version", "total"],
+      "properties": {
+        "version": {
+          "type": "integer",
+          "format": "int32",
+          "description": "The version that the person saw.",
+          "x-ms-summary": "Version"
+        },
+        "total": {
+          "type": "number",
+          "description": "The total that the person approves.",
+          "x-ms-summary": "Total"
+        }
+      }
+    }
+  },
+  "securityDefinitions": {
+    "entra": {
+      "type": "oauth2",
+      "flow": "accessCode",
+      "authorizationUrl": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+      "tokenUrl": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+      "scopes": { "invoices.approve": "Approve invoices" }
+    }
+  },
+  "security": [{ "entra": ["invoices.approve"] }]
+}
