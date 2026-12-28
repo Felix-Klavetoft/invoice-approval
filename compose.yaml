@@ -1,0 +1,18 @@
+services:
+  database:
+    image: docker.io/library/postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    env_file: .env.admin
+    environment:
+      POSTGRES_DB: invoice_approval
+      CORE_SERVICE_PASSWORD: ${PGPASSWORD:?is made by scripts/make-settings.sh}
+    ports:
+      - 127.0.0.1:${PGPORT:?is set by scripts/make-settings.sh}:5432
+    volumes:
+      - ./database:/docker-entrypoint-initdb.d:ro
+      - rows:/var/lib/postgresql
+    healthcheck:
+      test: pg_isready --host=127.0.0.1 --username=postgres --dbname=invoice_approval
+      interval: 1s
+      start_period: 30s
+volumes:
+  rows:
