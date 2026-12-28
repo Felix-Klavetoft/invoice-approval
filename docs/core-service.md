@@ -1,0 +1,67 @@
+# Run the core service step by step
+
+The core service holds the suppliers, the purchase orders and the invoices in PostgreSQL. It checks who calls: a person needs a token with the right to do what they ask, and a program that hands in e-mails needs the delivery key. Started as below, it is in local mode. Test users then sign in with tokens that you make yourself, and it answers only on this computer. Do not open local mode to a network. The program does not stop you: uvicorn's `--host` decides which address it answers on, and the commands here leave it out.
+
+`scripts/start.sh` in [the README](../README.md#try-it) does steps 1 to 3 for you, and loads the suppliers and orders of the sample invoices. Follow these steps to run the parts yourself. You need [uv](https://docs.astral.sh/uv/), Docker with Compose, `openssl`, and `curl` 7.82 or later.
+
+1. Make the settings files, each with a new password or key. A second run changes nothing:
+
+   ```
+   scripts/make-settings.sh
+   ```
+
+   It makes `.env`, `.env.admin`, `.env.delivery` and the folder `test-issuer`. Change `PGPORT` in `.env` if something else uses port 5433. The password in `.env.admin` is the database administrator's. Step 3 starts the service without it. The test issuer signs the tokens for the test users with its private key. Git leaves all of these files out. The database keeps the passwords that it was first started with, so delete the database too if you delete these files.
+
+2. Start the database. The first start also makes the tables:
+
+   ```
+   docker compose up --detach --wait
+   ```
+
+3. Start the service. It answers at 127.0.0.1:
+
+   ```
+   uv run --env-file .env --env-file .env.delivery uvicorn --factory invoice_approval.core_service:start --port 8000
+   ```
+
+4. In another terminal, sign in as the test user `vera`. The token is valid for an hour:
+
+   ```
+   TOKEN=$(uv run python -m invoice_approval.local_issuer vera)
+   ```
+
+5. Load a supplier:
+
+   ```
+   curl http://127.0.0.1:8000/suppliers --oauth2-bearer "$TOKEN" --json '{"supplier_number": "S-1", "name": "Birch Paper Ltd", "bank_account": "GB00 TEST 0001"}'
+   ```
+
+   Other users of the same computer can see the token in the process list for a moment, until curl has hidden it.
+
+   The answer is the saved supplier, with its `id` and `version`. The same command again changes nothing. With another bank account, the version goes up to 2.
+
+6. Load a purchase order from that supplier:
+
+   ```
+   curl http://127.0.0.1:8000/purchase-orders --oauth2-bearer "$TOKEN" --json '{"order_number": "PO-1", "supplier_number": "S-1", "currency": "GBP", "lines": [{"line_number": 1, "description": "Copy paper A4", "quantity": "10", "unit_price": "4.50"}]}'
+   ```
+
+   Quantities and prices are sent as text, so that they stay exact. An order can also have `responsible`, the id of the person who is responsible for its invoices. Load the order again with another one, and the invoices that wait for a person follow. An order has at most 1000 lines, and so has [a correction](approval.md#correcting).
+
+   A request that waits more than 5 seconds for an order or an invoice that somebody else is changing gets 503. Send it again.
+
+7. See who changed what:
+
+   ```
+   docker compose exec database psql --username postgres invoice_approval --command "SELECT changed_at, who, table_name, old_value, new_value FROM invoicing.history ORDER BY id"
+   ```
+
+This stops the database and deletes everything in it:
+
+```
+docker compose down --volumes
+```
+
+## Live mode
+
+In live mode the core service takes tokens from Microsoft Entra ID instead of the test issuer, and has no routes for loading suppliers and orders. **Live mode has not been tried against Microsoft Entra ID.** [sign-in.md](sign-in.md#live-mode) says what it needs.
