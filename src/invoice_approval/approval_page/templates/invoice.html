@@ -1,0 +1,199 @@
+{% extends "base.html" %}
+{% from "document.html" import document %}
+{% set read = invoice.values %}
+{% set review = invoice.review %}
+{% set name = "Invoice " ~ read.invoice_number if read and read.invoice_number else "Invoice without a number" %}
+{% block title %}{{ name }}{% endblock %}
+{% block kind %}desk{% endblock %}
+{% macro linked(value) %}
+{% if value.page %}
+<a class="read" href="{{ "" if page and value.page == page.number else "/invoices/" ~ invoice.id ~ "?page=" ~ value.page }}#box-{{ value.key }}" data-value="{{ value.key }}">{{ value.text }}</a>
+{% elif value.text is none %}
+<span class="missing">Missing</span>
+{% else %}
+<span class="read">{{ value.text }}</span>
+{% endif %}
+{% endmacro %}
+{% block content %}
+{% call(count) document(invoice, page, no_page) %}
+{% if count > 1 %}
+<nav class="pages" aria-label="Pages of the file">
+{% for number in range(1, count + 1) %}
+<a href="/invoices/{{ invoice.id }}?page={{ number }}"{% if number == page.number %} aria-current="page"{% endif %}>{{ number }}</a>
+{% endfor %}
+</nav>
+{% endif %}
+{% endcall %}
+<div class="facts">
+<h1>{{ name }}</h1>
+<p class="state">{{ words.state(invoice.state) }}{% if invoice.rejected_because %}, because: {{ invoice.rejected_because }}{% endif %}</p>
+{% if problem %}
+<p class="problem" role="alert"><strong>Nothing was saved.</strong> {{ problem }} You now see the invoice as it is.</p>
+{% endif %}
+{% if review %}
+<section aria-labelledby="reasons">
+<h2 id="reasons">Why it was stopped</h2>
+<ul class="reasons">
+{% for code in review.reasons %}
+<li>{{ words.reason(code) }}</li>
+{% else %}
+<li>Nothing stops it any more. It still needs a person's approval.</li>
+{% endfor %}
+</ul>
+<p><a href="/invoices/{{ invoice.id }}/correct?page={{ page.number if page else 1 }}">Correct the values</a> <a href="#decide">Approve or reject</a></p>
+</section>
+{% endif %}
+<section aria-labelledby="values">
+<h2 id="values">Values</h2>
+{% if read %}
+<dl class="values">
+{% for value in values.header %}
+<div id="value-{{ value.key }}">
+<dt>{{ value.label }}</dt>
+<dd>{{ linked(value) }}<span class="note">{{ value.note }}</span>
+{% if review and value.proposed %}
+<span class="proposed">The model read <strong>{{ value.proposed }}</strong>. Not confirmed, so compare it with the page.</span>
+{% endif %}
+</dd>
+</div>
+{% endfor %}
+</dl>
+{% else %}
+<p>No values have been read yet.</p>
+{% endif %}
+</section>
+{% if values.lines %}
+<section aria-labelledby="lines">
+<h2 id="lines">Lines on the invoice</h2>
+<div class="scrolls" role="region" aria-labelledby="lines" tabindex="0">
+<table>
+<thead>
+<tr>
+<th>Line</th>
+{% for name, label in cells.items() %}
+<th{% if name != "description" %} class="number"{% endif %}>{{ label }}</th>
+{% endfor %}
+</tr>
+</thead>
+<tbody>
+{% for line in values.lines %}
+<tr>
+<td>{{ loop.index }}</td>
+{% for value in line %}
+<td id="value-{{ value.key }}"{% if not loop.first %} class="number"{% endif %}>{{ linked(value) }}{% if value.is_unsure or not value.page %}<span class="note">{{ value.note }}</span>{% endif %}</td>
+{% endfor %}
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+</section>
+{% endif %}
+{% if review %}
+<section aria-labelledby="order">
+{% if review.purchase_order %}
+{% set order = review.purchase_order %}
+<h2 id="order">Order {{ order.order_number }}</h2>
+<p>{% if order.responsible %}{{ ("user " ~ order.responsible) | person }} is responsible for it.{% else %}Nobody is responsible for it.{% endif %} Prices are in {{ order.currency }}.</p>
+<div class="scrolls" role="region" aria-labelledby="order" tabindex="0">
+<table>
+<thead>
+<tr><th>Line</th><th>Description</th><th class="number">Unit price</th><th class="number">Ordered</th><th class="number">Left</th></tr>
+</thead>
+<tbody>
+{% for line in order.lines %}
+<tr>
+<td>{{ line.line_number }}</td>
+<td>{{ line.description }}</td>
+<td class="number">{{ words.amount(line.unit_price) }}</td>
+<td class="number">{{ words.amount(line.quantity) }}</td>
+<td class="number">{{ words.amount(left[line.line_number]) }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% else %}
+<h2 id="order">Order</h2>
+<p>No saved order was found for the invoice.</p>
+{% endif %}
+</section>
+<section aria-labelledby="account">
+<h2 id="account">Bank account</h2>
+<dl class="accounts">
+<div>
+<dt>On the invoice</dt>
+{% for account in (read.bank_accounts if read else none) or [] %}
+<dd>{{ words.account(account) }}</dd>
+{% else %}
+<dd class="missing">{{ "Not known" if not read or read.bank_accounts is none else "None" }}</dd>
+{% endfor %}
+</div>
+<div>
+<dt>Saved for {{ review.supplier.name if review.supplier else "the supplier" }}</dt>
+<dd{% if not review.supplier %} class="missing"{% endif %}>{{ words.account(review.supplier.bank_account) if review.supplier else "No supplier was found" }}</dd>
+</div>
+</dl>
+</section>
+<section id="decide" class="decide" aria-labelledby="decide-heading">
+<h2 id="decide-heading">Approve or reject</h2>
+{% if review.can_only_be_rejected %}
+<p><strong>This invoice can only be rejected.</strong> No correction, and no change of the order or the supplier, can get it approved.</p>
+{% elif review.people_needed > 1 %}
+<p><strong>The total is large, so {{ review.people_needed }} different people have to approve.</strong>
+{% if review.approved_by %}Approved so far by {{ words.people(review.approved_by) }}.{% else %}Nobody has approved yet.{% endif %}</p>
+{% endif %}
+{% set unsolved = review.reasons | reject("in", review.acceptable_reasons) | list %}
+{% if review.can_only_be_rejected %}
+{% elif unsolved %}
+<p>You cannot approve the invoice as it is. First correct the values, or get the order or the supplier changed. This has to be solved:</p>
+<ul class="reasons">
+{% for code in unsolved %}
+<li>{{ words.reason(code) }}</li>
+{% endfor %}
+</ul>
+{% elif session.user in review.approved_by | map("person") %}
+<p>You have approved it. Another person has to approve it too.</p>
+{% elif review.purchase_order and review.supplier %}
+<form method="post" action="/invoices/{{ invoice.id }}/approve">
+<input type="hidden" name="form_token" value="{{ session.form_token }}">
+<input type="hidden" name="invoice_version" value="{{ invoice.version }}">
+<input type="hidden" name="purchase_order_version" value="{{ review.purchase_order.version }}">
+<input type="hidden" name="supplier_version" value="{{ review.supplier.version }}">
+<input type="hidden" name="rules_version" value="{{ review.rules_version }}">
+{% if review.reasons %}
+<fieldset>
+<legend>Tick each reason that you have looked at and accept</legend>
+{% for code in review.reasons %}
+<label><input type="checkbox" name="accept" value="{{ code }}" required> {{ words.reason(code) }}</label>
+{% endfor %}
+</fieldset>
+{% endif %}
+<button class="main">Approve the invoice</button>
+</form>
+{% endif %}
+<form method="post" action="/invoices/{{ invoice.id }}/reject">
+<input type="hidden" name="form_token" value="{{ session.form_token }}">
+<input type="hidden" name="invoice_version" value="{{ invoice.version }}">
+<label for="reason">Why do you reject it?</label>
+<input id="reason" name="reason" required maxlength="200" autocomplete="off" aria-describedby="reject-help">
+<p id="reject-help" class="note">A rejected invoice cannot be opened again for a decision.</p>
+<button>Reject the invoice</button>
+</form>
+</section>
+{% endif %}
+<section aria-labelledby="history">
+<h2 id="history">History, newest first</h2>
+<ol class="history">
+{% for event in events %}
+<li>
+<p><time datetime="{{ event.when.isoformat() }}">{{ words.moment(event.when) }}</time>, by {{ event.who }}</p>
+{% for what in event.what %}
+<p>{{ what }}</p>
+{% endfor %}
+</li>
+{% endfor %}
+</ol>
+</section>
+</div>
+{% endblock %}

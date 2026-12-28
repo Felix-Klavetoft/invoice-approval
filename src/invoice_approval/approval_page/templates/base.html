@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} | Invoice approval</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/page.css">
+<script src="/static/page.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#content">Go to the content</a>
+{% if session %}
+<header class="top">
+<nav aria-label="Pages">
+<a href="/">Waiting invoices</a>
+{% if session.sees_all %}
+<a href="/not-accepted">Files not accepted</a>
+{% endif %}
+</nav>
+<form method="post" action="/sign-out">
+<input type="hidden" name="form_token" value="{{ session.form_token }}">
+<span>Signed in as <strong>{{ session.user }}</strong></span>
+<button class="plain">Sign out</button>
+</form>
+</header>
+{% endif %}
+<main id="content" class="{% block kind %}{% endblock %}">
+{% if notice %}
+<p class="notice" role="status">{{ notice }}</p>
+{% endif %}
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

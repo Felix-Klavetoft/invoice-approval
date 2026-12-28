@@ -1,0 +1,24 @@
+{% macro document(invoice, page, no_page) %}
+<section class="document" aria-labelledby="document-heading">
+<div class="document-top">
+<h2 id="document-heading">{% if page %}Page {{ page.number }} of {{ page.page_count }}{% else %}The file{% endif %}</h2>
+{{ caller(page.page_count if page else 0) }}
+<a href="/invoices/{{ invoice.id }}/file" download>Download the PDF</a>
+</div>
+{% if page %}
+<svg class="sheet" viewBox="0 0 {{ page.width }} {{ page.height }}" role="group" aria-label="Page {{ page.number }} of the invoice">
+<image href="{{ page.image }}" width="{{ page.width }}" height="{{ page.height }}"/>
+{% for mark in page.marks %}
+<a id="box-{{ mark.key }}" class="mark" href="#value-{{ mark.key }}" tabindex="-1" data-value="{{ mark.key }}">
+<title>{{ mark.label }}</title>
+{% for box in mark.boxes %}
+<rect x="{{ box.x }}" y="{{ box.y }}" width="{{ box.width }}" height="{{ box.height }}"/>
+{% endfor %}
+</a>
+{% endfor %}
+</svg>
+{% else %}
+<p class="no-page">{{ no_page }} Download the PDF to look at it. Take care, since anyone can send a file.</p>
+{% endif %}
+</section>
+{% endmacro %}

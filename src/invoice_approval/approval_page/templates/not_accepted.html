@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Files not accepted{% endblock %}
+{% block content %}
+<h1>{{ words.counted(files.count, "file") if files.count else "No file" }} in e-mails {{ "was" if files.count < 2 else "were" }} not accepted</h1>
+<p>The e-mail is saved, but the file is not. Ask the sender for a PDF if you expected an invoice. Nobody has checked who the sender is.</p>
+{% if files.attachments %}
+<table class="stacks" role="table">
+<thead role="rowgroup">
+<tr role="row">
+<th role="columnheader">File</th>
+<th role="columnheader">Why</th>
+<th role="columnheader">Sender</th>
+<th role="columnheader">Subject</th>
+<th role="columnheader">Arrived</th>
+</tr>
+</thead>
+<tbody role="rowgroup">
+{% for file in files.attachments %}
+<tr role="row">
+<td role="cell">{{ file.file_name or "No name" }}</td>
+<td role="cell">{{ file.not_accepted_because }}</td>
+<td role="cell">{{ file.sender or "No sender" }}</td>
+<td role="cell">{{ file.subject or "No subject" }}</td>
+<td role="cell">{{ words.moment(file.received_at) }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}
+<p>
+{% if before %}
+<a href="/not-accepted">Newest files</a>
+{% endif %}
+{% if files.attachments | length == 100 %}
+<a href="/not-accepted?before={{ files.attachments[-1].id }}">Older files</a>
+{% endif %}
+</p>
+{% endblock %}

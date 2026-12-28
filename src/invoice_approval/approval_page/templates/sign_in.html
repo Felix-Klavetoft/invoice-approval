@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block kind %}narrow{% endblock %}
+{% block content %}
+<h1>Who are you?</h1>
+{% if problem %}
+<p class="problem" role="alert">{{ problem }}</p>
+{% endif %}
+<p>This sign-in is for testing on one computer. Anyone who uses this computer can choose any of these test users, without a password.</p>
+<form method="post" action="/sign-in" class="people">
+{% for name, user in users.items() %}
+<button name="user" value="{{ name }}">
+<strong>Sign in as {{ name }}</strong>
+<span>{{ "Sees every invoice" if "Invoices.ReadAll" in user.rights else "Sees the invoices that " ~ name ~ " is responsible for" }}</span>
+</button>
+{% endfor %}
+</form>
+{% endblock %}

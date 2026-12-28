@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% from "document.html" import document %}
+{% block title %}Correct an invoice{% endblock %}
+{% block kind %}desk{% endblock %}
+{% macro fault(key) %}
+{% if key in faults %}
+<span class="fault" id="fault-{{ key }}">{{ faults[key] }}</span>
+{% endif %}
+{% endmacro %}
+{% macro told(key) %}
+{% if key in faults %} aria-invalid="true"{% endif %}
+{% if key in faults or key in proposals %} aria-describedby="{{ "fault-" ~ key if key in faults }} {{ "proposed-" ~ key if key in proposals }}"{% endif %}
+{% endmacro %}
+{% block content %}
+<button class="default" form="correction" name="do" value="save" tabindex="-1" aria-hidden="true">Save</button>
+{% call(count) document(invoice, page, no_page) %}
+{% if count > 1 %}
+<div class="pages" role="group" aria-label="Pages of the file">
+{% for number in range(1, count + 1) %}
+<button form="correction" name="do" value="page {{ number }}"{% if number == page.number %} aria-current="page"{% endif %}><span class="hidden">Page </span>{{ number }}</button>
+{% endfor %}
+</div>
+{% endif %}
+{% endcall %}
+<div class="facts">
+<h1>Correct the values</h1>
+{% if problem %}
+<p class="problem" role="alert"><strong>Nothing was saved.</strong> {{ problem }}
+{% if invoice.version != draft.invoice_version %}
+What you wrote is still here, but it was for an older version. <a href="/invoices/{{ invoice.id }}">Open the invoice as it is now</a>.
+{% endif %}</p>
+{% endif %}
+<p>Write what the page shows. Leave a field empty when the page does not have the value. The invoice is matched with its order again when you save.</p>
+<form method="post" action="/invoices/{{ invoice.id }}/correct" id="correction" autocomplete="off">
+<input type="hidden" name="form_token" value="{{ session.form_token }}">
+<input type="hidden" name="invoice_version" value="{{ draft.invoice_version }}">
+<input type="hidden" name="shown_page" value="{{ page.number if page else shown_page }}">
+<div class="fields">
+{% for name, label in header.items() %}
+<div id="value-{{ name }}">
+<label for="{{ name }}">{{ label }}</label>
+<input id="{{ name }}" name="{{ name }}" value="{{ draft.header[name] }}" data-value="{{ name }}"{{ told(name) }}>
+{{ fault(name) }}
+{% if name in proposals %}
+{% set proposal = proposals[name] %}
+<span class="proposed" id="proposed-{{ name }}">The model read <strong>{{ proposal.text }}</strong>. Not confirmed, so compare it with the page.</span>
+{% if proposal.can_be_used and draft.header[name] != proposal.text %}
+<button name="do" value="use {{ name }}">Use this {{ label | lower }}</button>
+{% endif %}
+{% endif %}
+</div>
+{% endfor %}
+</div>
+<h2 id="lines">Lines on the invoice</h2>
+<div class="scrolls">
+<table>
+<thead>
+<tr>
+<th>Line</th>
+{% for name, label in cells.items() %}
+<th{% if name != "description" %} class="number"{% endif %}>{{ label }}</th>
+{% endfor %}
+<th>Remove</th>
+</tr>
+</thead>
+<tbody>
+{% for line in draft.lines %}
+{% set number = loop.index %}
+<tr>
+<td>{{ number }}</td>
+{% for name, label in cells.items() %}
+{% set key = "line-" ~ number ~ "-" ~ name %}
+<td id="value-{{ key }}"{% if name != "description" %} class="number"{% endif %}>
+<input name="{{ name }}" value="{{ line.cells[name] }}" aria-label="Line {{ number }}, {{ label }}" data-value="{{ key }}"{{ told(key) }}>
+{{ fault(key) }}
+</td>
+{% endfor %}
+<td><input type="checkbox" name="remove" value="{{ number }}" aria-label="Remove line {{ number }}"{% if line.is_removed %} checked{% endif %}></td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+<p class="note">A line with only empty fields is left out.</p>
+<p class="buttons">
+<button class="main" name="do" value="save">Save the correction</button>
+<button name="do" value="add-lines">Add empty lines</button>
+<a href="/invoices/{{ invoice.id }}">Leave without saving</a>
+</p>
+</form>
+</div>
+{% endblock %}

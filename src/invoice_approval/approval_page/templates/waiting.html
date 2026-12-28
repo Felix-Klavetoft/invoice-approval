@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Waiting invoices{% endblock %}
+{% block content %}
+<h1>{{ words.counted(invoices | length, "invoice") if invoices else "No invoice" }} {{ "waits" if invoices | length < 2 else "wait" }} for a person</h1>
+{% if invoices %}
+<table class="stacks" role="table">
+<thead role="rowgroup">
+<tr role="row">
+<th role="columnheader">Invoice</th>
+<th role="columnheader">Supplier</th>
+<th role="columnheader" class="number">Total</th>
+<th role="columnheader">Date</th>
+<th role="columnheader">Has waited</th>
+<th role="columnheader">Why it was stopped</th>
+</tr>
+</thead>
+<tbody role="rowgroup">
+{% for invoice in invoices %}
+<tr role="row">
+<td role="cell"><a href="/invoices/{{ invoice.id }}">{{ invoice.invoice_number or "No number" }}</a></td>
+<td role="cell">{{ invoice.supplier or "No supplier" }}</td>
+<td role="cell" class="number">{% if invoice.total %}{{ words.amount(invoice.total) }} {{ invoice.currency or "" }}{% else %}No total{% endif %}</td>
+<td role="cell">{{ invoice.date or "No date" }}</td>
+<td role="cell"><span class="when-stacked">Has waited </span>{{ words.how_long(invoice.waiting_since, now) }}</td>
+<td role="cell">
+<ul class="reasons">
+{% for code in invoice.reasons[:3] %}
+<li>{{ words.reason(code) }}</li>
+{% endfor %}
+{% if invoice.reasons | length > 3 %}
+<li>And {{ words.counted(invoice.reasons | length - 3, "more reason") }}.</li>
+{% endif %}
+</ul>
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}
+<p>An invoice comes here when it does not go through on its own.</p>
+{% endif %}
+{% endblock %}
