@@ -1,0 +1,15 @@
+{
+  "version": "2.0",
+  "extensionBundle": {
+    "id": "Microsoft.Azure.Functions.ExtensionBundle.Workflows",
+    "version": "[1.200.12, 1.200.13)"
+  },
+  "extensions": {
+    "workflow": {
+      "settings": {
+        "JobResourceGovernance.WorkerPulsationsThrottling.EnabledForPollRequests": "false",
+        "JobResourceGovernance.WorkerPulsationsThrottling.EnabledForPulseRequests": "false"
+      }
+    }
+  }
+}

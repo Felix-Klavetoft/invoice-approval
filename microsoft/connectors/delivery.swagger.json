@@ -1,0 +1,266 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "Invoice delivery",
+    "description": "Hands in e-mails with invoices to the core service. It can do nothing else.",
+    "version": "1.0"
+  },
+  "host": "core-service.example",
+  "basePath": "/",
+  "schemes": ["https"],
+  "consumes": ["application/json"],
+  "produces": ["application/json"],
+  "paths": {
+    "/emails": {
+      "post": {
+        "operationId": "HandInEmail",
+        "summary": "Hand in an e-mail",
+        "description": "Saves an e-mail and its attached files. The same e-mail again saves nothing new and gets the same answer.",
+        "parameters": [
+          {
+            "name": "email",
+            "in": "body",
+            "required": true,
+            "schema": { "$ref": "#/definitions/Email" }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The e-mail is saved. A file that was not accepted has the reason in not_accepted_because. The reading comes later.",
+            "schema": { "$ref": "#/definitions/SavedEmail" }
+          },
+          "401": {
+            "description": "The delivery key is wrong.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "409": {
+            "description": "Another e-mail with the same message id is already saved.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "413": {
+            "description": "The request is larger than 50 MB. The answer is plain text."
+          },
+          "422": {
+            "description": "A field is missing or wrong, or is not described here.",
+            "schema": { "$ref": "#/definitions/WrongFields" }
+          },
+          "503": {
+            "description": "The records are in use by another request, or the database does not answer. Try again in a moment.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "Email": {
+      "type": "object",
+      "required": ["message_id", "sender", "subject", "attachments"],
+      "additionalProperties": false,
+      "properties": {
+        "message_id": {
+          "type": "string",
+          "pattern": "^[!-~]{1,900}$",
+          "description": "The Internet message id of the e-mail.",
+          "x-ms-summary": "Message id"
+        },
+        "sender": {
+          "type": "string",
+          "description": "The address that the e-mail says it is from.",
+          "x-ms-summary": "Sender"
+        },
+        "subject": {
+          "type": "string",
+          "description": "The subject of the e-mail. It can be empty.",
+          "x-ms-summary": "Subject"
+        },
+        "attachments": {
+          "type": "array",
+          "maxItems": 50,
+          "description": "The files attached to the e-mail.",
+          "x-ms-summary": "Attachments",
+          "items": { "$ref": "#/definitions/Attachment" }
+        }
+      }
+    },
+    "Attachment": {
+      "type": "object",
+      "required": ["id_in_email", "file_name", "content"],
+      "additionalProperties": false,
+      "properties": {
+        "id_in_email": {
+          "type": "string",
+          "pattern": "^[!-~]{1,900}$",
+          "description": "The id that the attachment has in the e-mail.",
+          "x-ms-summary": "Attachment id"
+        },
+        "file_name": {
+          "type": "string",
+          "description": "The name of the file.",
+          "x-ms-summary": "File name"
+        },
+        "content": {
+          "type": "string",
+          "format": "byte",
+          "description": "The file in base64.",
+          "x-ms-summary": "Content"
+        }
+      }
+    },
+    "SavedEmail": {
+      "type": "object",
+      "required": ["id", "message_id", "sender", "subject", "received_at", "attachments"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The id of the e-mail in the core service.",
+          "x-ms-summary": "Id"
+        },
+        "message_id": {
+          "type": "string",
+          "description": "The Internet message id of the e-mail.",
+          "x-ms-summary": "Message id"
+        },
+        "sender": {
+          "type": "string",
+          "description": "The sender, at most 200 characters.",
+          "x-ms-summary": "Sender"
+        },
+        "subject": {
+          "type": "string",
+          "description": "The subject, at most 200 characters.",
+          "x-ms-summary": "Subject"
+        },
+        "received_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the core service first saved the e-mail.",
+          "x-ms-summary": "Received at"
+        },
+        "attachments": {
+          "type": "array",
+          "description": "The attached files, in the order they were handed in.",
+          "x-ms-summary": "Attachments",
+          "items": { "$ref": "#/definitions/SavedAttachment" }
+        }
+      }
+    },
+    "SavedAttachment": {
+      "type": "object",
+      "required": ["id", "id_in_email", "file_name", "document_id", "not_accepted_because", "invoices"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The id of the attachment in the core service.",
+          "x-ms-summary": "Id"
+        },
+        "id_in_email": {
+          "type": "string",
+          "description": "The id that the attachment has in the e-mail.",
+          "x-ms-summary": "Attachment id"
+        },
+        "file_name": {
+          "type": "string",
+          "description": "The name of the file, at most 200 characters.",
+          "x-ms-summary": "File name"
+        },
+        "document_id": {
+          "type": "string",
+          "format": "uuid",
+          "x-nullable": true,
+          "description": "The id of the saved file. Empty when the file was not accepted.",
+          "x-ms-summary": "Document id"
+        },
+        "not_accepted_because": {
+          "type": "string",
+          "x-nullable": true,
+          "description": "Why the file was not accepted. Empty when it was.",
+          "x-ms-summary": "Not accepted because"
+        },
+        "invoices": {
+          "type": "array",
+          "description": "The invoices in the file.",
+          "x-ms-summary": "Invoices",
+          "items": { "$ref": "#/definitions/Invoice" }
+        }
+      }
+    },
+    "Invoice": {
+      "type": "object",
+      "required": ["id", "state"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The id of the invoice.",
+          "x-ms-summary": "Invoice id"
+        },
+        "state": {
+          "type": "string",
+          "enum": ["received", "read", "waiting_for_person", "approved", "rejected", "failed"],
+          "description": "The state of the invoice.",
+          "x-ms-summary": "State"
+        }
+      }
+    },
+    "Problem": {
+      "type": "object",
+      "required": ["detail"],
+      "properties": {
+        "detail": {
+          "type": "string",
+          "description": "What is wrong.",
+          "x-ms-summary": "Detail"
+        }
+      }
+    },
+    "WrongFields": {
+      "type": "object",
+      "required": ["detail"],
+      "properties": {
+        "detail": {
+          "type": "array",
+          "description": "One entry for each problem.",
+          "x-ms-summary": "Detail",
+          "items": {
+            "type": "object",
+            "required": ["type", "loc", "msg"],
+            "properties": {
+              "type": {
+                "type": "string",
+                "description": "The kind of problem.",
+                "x-ms-summary": "Kind"
+              },
+              "loc": {
+                "type": "array",
+                "description": "The way to the field: names, and numbers for places in a list.",
+                "x-ms-summary": "Field",
+                "items": {}
+              },
+              "msg": {
+                "type": "string",
+                "description": "What is wrong with the field.",
+                "x-ms-summary": "Message"
+              },
+              "ctx": {
+                "type": "object",
+                "description": "More about the problem, such as the limit. Some kinds of problem do not have it.",
+                "x-ms-summary": "More"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "securityDefinitions": {
+    "delivery_key": {
+      "type": "apiKey",
+      "in": "header",
+      "name": "X-Delivery-Key"
+    }
+  },
+  "security": [{ "delivery_key": [] }]
+}
