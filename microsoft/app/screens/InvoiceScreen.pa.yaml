@@ -1,0 +1,487 @@
+Screens:
+  InvoiceScreen:
+    Properties:
+      OnVisible: |-
+        =Set(Opening, Opening + 1);
+        With({id: InvoiceId, asked: Opening},
+            With({answer: Work.OpenInvoice(id)},
+                IfError(answer.state,
+                    If(asked = Opening,
+                        Set(Problem, Coalesce(Problem, LookUp(Answers, status in Coalesce(Text(FirstError.Details.HttpStatusCode), FirstError.Message)).opening));
+                        Navigate(WaitingScreen)
+                    ),
+                    If(asked = Opening,
+                        Set(Opened, answer);
+                        ClearCollect(Reasons, ForAll(answer.review.reasons, {
+                            code: Value,
+                            acceptable: Value in answer.review.acceptable_reasons,
+                            accepted: false
+                        }));
+                        With({page: Work.ShowPage(id, 1)},
+                            IfError(page.image,
+                                If(asked = Opening, Set(NoPage, LookUp(Answers, status in Coalesce(Text(FirstError.Details.HttpStatusCode), FirstError.Message)).opening)),
+                                If(asked = Opening, Set(Shown, page); Set(NoPage, ""))
+                            )
+                        )
+                    )
+                )
+            )
+        )
+    Children:
+      - PageNumberInvoice:
+          Control: Label
+          Properties:
+            X: =20
+            Y: =16
+            Width: =300
+            Height: =32
+            Text: =If(IsBlank(Shown), "The file", "Page " & Shown.number & " of " & Shown.page_count)
+            Size: =11
+            FontWeight: =FontWeight.Bold
+      - PagesInvoice:
+          Control: Gallery
+          Variant: Horizontal
+          Properties:
+            X: =330
+            Y: =12
+            Width: =290
+            Height: =40
+            Items: =Sequence(Shown.page_count)
+            TemplateSize: =72
+            TemplatePadding: =0
+            ShowScrollbar: =true
+            Visible: =Shown.page_count > 1
+          Children:
+            - PageButtonInvoice:
+                Control: Classic/Button
+                Properties:
+                  X: =0
+                  Y: =0
+                  Width: =68
+                  Height: =32
+                  Text: ="Page " & ThisItem.Value
+                  OnSelect: |-
+                    =With({asked: Opening},
+                        With({page: Work.ShowPage(Opened.id, ThisItem.Value)},
+                            IfError(page.image,
+                                If(asked = Opening, Set(NoPage, LookUp(Answers, status in Coalesce(Text(FirstError.Details.HttpStatusCode), FirstError.Message)).opening)),
+                                If(asked = Opening, Set(Shown, page); Set(NoPage, ""))
+                            )
+                        )
+                    )
+                  Size: =10
+      - PageImageInvoice:
+          Control: Image
+          Properties:
+            X: =20
+            Y: =60
+            Width: =600
+            Height: =690
+            Image: =Shown.image
+            ImagePosition: =ImagePosition.Fit
+            AccessibleLabel: ="A page of the invoice"
+            Visible: =NoPage = ""
+      - NoPageTextInvoice:
+          Control: Label
+          Properties:
+            X: =20
+            Y: =60
+            Width: =600
+            Height: =60
+            Text: =NoPage
+            Size: =11
+            Visible: =NoPage <> ""
+      - InvoiceTitle:
+          Control: Label
+          Properties:
+            X: =640
+            Y: =8
+            Width: =540
+            Height: =30
+            Text: =If(IsBlank(Opened.values.invoice_number), "Invoice without a number", "Invoice " & Opened.values.invoice_number)
+            Size: =16
+            FontWeight: =FontWeight.Bold
+      - InvoiceState:
+          Control: Label
+          Properties:
+            X: =640
+            Y: =38
+            Width: =540
+            Height: =26
+            Text: |-
+              =LookUp(StateWords, code = Opened.state).text & If(!IsBlank(Opened.rejected_because), ", because: " & Opened.rejected_because)
+            Size: =11
+      - ToWaiting:
+          Control: Classic/Button
+          Properties:
+            X: =1186
+            Y: =10
+            Width: =160
+            Height: =34
+            Text: ="Waiting invoices"
+            OnSelect: |-
+              =Set(Opening, Opening + 1);
+              Set(InvoiceId, "");
+              Set(Notice, "");
+              Set(Problem, "");
+              Set(CoreAnswer, "");
+              Navigate(WaitingScreen)
+            Size: =11
+      - MessageOnInvoice:
+          Control: Label
+          Properties:
+            X: =640
+            Y: =64
+            Width: =706
+            Height: =58
+            Text: =Message
+            Size: =11
+            Color: =If(Problem = "", RGBA(16, 92, 42, 1), RGBA(164, 38, 44, 1))
+            FontWeight: =FontWeight.Bold
+      - Values:
+          Control: Gallery
+          Variant: Vertical
+          Properties:
+            X: =640
+            Y: =124
+            Width: =706
+            Height: =182
+            Items: |-
+              =Table(
+                  {label: "Supplier", text: Opened.values.supplier, source: Opened.sources.supplier},
+                  {label: "Invoice number", text: Opened.values.invoice_number, source: Opened.sources.invoice_number},
+                  {label: "Order number", text: Opened.values.order_number, source: Opened.sources.order_number},
+                  {label: "Date", text: If(!IsBlank(Opened.values.date), Text(Opened.values.date, "yyyy-mm-dd")), source: Opened.sources.date},
+                  {label: "Currency", text: Opened.values.currency, source: Opened.sources.currency},
+                  {label: "Tax", text: Opened.values.tax, source: Opened.sources.tax},
+                  {label: "Total", text: Opened.values.total, source: Opened.sources.total}
+              )
+            TemplateSize: =26
+            TemplatePadding: =0
+            ShowScrollbar: =true
+          Children:
+            - ValueLabel:
+                Control: Label
+                Properties:
+                  X: =0
+                  Y: =0
+                  Width: =120
+                  Height: =26
+                  Text: =ThisItem.label
+                  Size: =10
+            - ValueText:
+                Control: Label
+                Properties:
+                  X: =120
+                  Y: =0
+                  Width: =270
+                  Height: =26
+                  Text: =Coalesce(ThisItem.text, "Missing")
+                  Size: =10
+                  FontWeight: =FontWeight.Bold
+            - ValueNote:
+                Control: Label
+                Properties:
+                  X: =390
+                  Y: =0
+                  Width: =300
+                  Height: =26
+                  Text: |-
+                    =If(
+                        !IsBlank(ThisItem.source.corrected_by), "Corrected by " & ThisItem.source.corrected_by,
+                        !IsBlank(ThisItem.source.missing), Coalesce(LookUp(MissingWords, code = ThisItem.source.missing).text, ThisItem.source.missing),
+                        CountRows(ThisItem.source.places) > 0, "Page " & First(ThisItem.source.places).page & If(!IsBlank(ThisItem.source.confidence), ", " & ThisItem.source.confidence & " confidence"),
+                        !IsBlank(ThisItem.source.confidence), ThisItem.source.confidence & " confidence",
+                        IsBlank(ThisItem.text), "Not read",
+                        "Its place is not known"
+                    )
+                  Size: =10
+      - Lines:
+          Control: Gallery
+          Variant: Vertical
+          Properties:
+            X: =640
+            Y: =310
+            Width: =706
+            Height: =96
+            Items: |-
+              =ForAll(Sequence(CountRows(Opened.values.lines)),
+                  With({
+                      line: Index(Opened.values.lines, Value),
+                      source: If(Value <= CountRows(Opened.sources.lines), Index(Opened.sources.lines, Value))
+                  }, {
+                      text: Coalesce(line.description, "No description") & ", " & Coalesce(line.quantity, "no quantity") & " x " & Coalesce(line.unit_price, "no price") & " = " & Coalesce(line.amount, "no amount"),
+                      unsure: Concat(Filter(Table(
+                          {name: "description", confidence: source.description.confidence},
+                          {name: "quantity", confidence: source.quantity.confidence},
+                          {name: "price", confidence: source.unit_price.confidence},
+                          {name: "amount", confidence: source.amount.confidence}
+                      ), confidence = "low"), name, ", ")
+                  })
+              )
+            TemplateSize: =32
+            TemplatePadding: =0
+            ShowScrollbar: =true
+          Children:
+            - LineText:
+                Control: Label
+                Properties:
+                  X: =0
+                  Y: =0
+                  Width: =480
+                  Height: =32
+                  Text: =ThisItem.text
+                  Size: =10
+            - LineNote:
+                Control: Label
+                Properties:
+                  X: =480
+                  Y: =0
+                  Width: =210
+                  Height: =32
+                  Text: |-
+                    =If(ThisItem.unsure <> "", "Low confidence: " & ThisItem.unsure)
+                  Size: =10
+      - OrderTitle:
+          Control: Label
+          Properties:
+            X: =640
+            Y: =410
+            Width: =706
+            Height: =26
+            Text: =If(IsBlank(Opened.review.purchase_order.order_number), "No saved order was found for the invoice.", "Order " & Opened.review.purchase_order.order_number & ", prices in " & Opened.review.purchase_order.currency)
+            Size: =11
+            FontWeight: =FontWeight.Bold
+            Visible: =!IsBlank(Opened.review.rules_version)
+      - OrderLines:
+          Control: Gallery
+          Variant: Vertical
+          Properties:
+            X: =640
+            Y: =436
+            Width: =706
+            Height: =60
+            Items: |-
+              =ForAll(Opened.review.purchase_order.lines As line, {
+                  text: line.line_number & ". " & line.description & ", " & line.unit_price & " each, " & line.quantity & " ordered, " & LookUp(Opened.review.left_on_order, line_number = line.line_number).quantity_left & " left"
+              })
+            TemplateSize: =30
+            TemplatePadding: =0
+            ShowScrollbar: =true
+            Visible: =!IsBlank(Opened.review.rules_version)
+          Children:
+            - OrderLineText:
+                Control: Label
+                Properties:
+                  X: =0
+                  Y: =0
+                  Width: =690
+                  Height: =30
+                  Text: =ThisItem.text
+                  Size: =10
+      - Accounts:
+          Control: Label
+          Properties:
+            X: =640
+            Y: =498
+            Width: =706
+            Height: =44
+            Text: |-
+              ="Bank account on the invoice: " & If(CountRows(Opened.values.bank_accounts) = 0, "not known", Concat(Opened.values.bank_accounts, Value, " and ")) & ". Saved for the supplier: " & Coalesce(Opened.review.supplier.bank_account, "no supplier was found") & "."
+            Size: =10
+            Visible: =!IsBlank(Opened.review.rules_version)
+      - DecideHelp:
+          Control: Label
+          Properties:
+            X: =640
+            Y: =542
+            Width: =706
+            Height: =46
+            Text: |-
+              =If(
+                  Opened.review.can_only_be_rejected, "This invoice can only be rejected. No correction, and no change of the order or the supplier, can get it approved.",
+                  CountIf(Reasons, !acceptable) > 0, "You cannot approve the invoice as it is. First correct the values, or get the order or the supplier changed. The reasons that you cannot tick have to be solved.",
+                  CountRows(Reasons) > 0, "Tick each reason that you have looked at and accept.",
+                  "Nothing stops it any more. It still needs a person's approval."
+              ) & If(
+                  Opened.review.people_needed > 1 && !Opened.review.can_only_be_rejected, " The total is large, so " & Opened.review.people_needed & " different people have to approve. Approved so far: " & CountRows(Opened.review.approved_by) & "."
+              )
+            Size: =10
+            Visible: =!IsBlank(Opened.review.rules_version)
+      - ReasonList:
+          Control: Gallery
+          Variant: Vertical
+          Properties:
+            X: =640
+            Y: =590
+            Width: =706
+            Height: =90
+            Items: =Reasons
+            TemplateSize: =30
+            TemplatePadding: =0
+            ShowScrollbar: =true
+            Visible: =!IsBlank(Opened.review.rules_version)
+          Children:
+            - AcceptReason:
+                Control: Classic/CheckBox
+                Properties:
+                  X: =0
+                  Y: =0
+                  Width: =690
+                  Height: =30
+                  Text: =Coalesce(LookUp(ReasonWords, code = ThisItem.code).text, ThisItem.code)
+                  Default: =ThisItem.accepted
+                  OnCheck: |-
+                    =Patch(Reasons, LookUp(Reasons, code = ThisItem.code), {accepted: AcceptReason.Value})
+                  OnUncheck: |-
+                    =Patch(Reasons, LookUp(Reasons, code = ThisItem.code), {accepted: AcceptReason.Value})
+                  DisplayMode: =If(ThisItem.acceptable && !Opened.review.can_only_be_rejected, DisplayMode.Edit, DisplayMode.Disabled)
+                  Size: =10
+      - Correct:
+          Control: Classic/Button
+          Properties:
+            X: =640
+            Y: =690
+            Width: =110
+            Height: =40
+            Text: ="Correct"
+            OnSelect: |-
+              =Set(Draft, {
+                  id: Opened.id,
+                  version: Opened.version,
+                  title: "Invoice " & Coalesce(Opened.values.invoice_number, "without a number") & ": "
+              });
+              ClearCollect(DraftValues,
+                  {name: "supplier", label: "Supplier", text: Opened.values.supplier & ""},
+                  {name: "invoice_number", label: "Invoice number", text: Opened.values.invoice_number & ""},
+                  {name: "order_number", label: "Order number", text: Opened.values.order_number & ""},
+                  {name: "date", label: "Date", text: If(IsBlank(Opened.values.date), "", Text(Opened.values.date, "yyyy-mm-dd"))},
+                  {name: "currency", label: "Currency", text: Opened.values.currency & ""},
+                  {name: "tax", label: "Tax", text: Opened.values.tax & ""},
+                  {name: "total", label: "Total", text: Opened.values.total & ""}
+              );
+              ClearCollect(DraftLines, ForAll(Sequence(CountRows(Opened.values.lines)),
+                  With({number: Value, line: Index(Opened.values.lines, Value)}, {
+                      number: number,
+                      description: line.description & "",
+                      quantity: line.quantity & "",
+                      unit_price: line.unit_price & "",
+                      amount: line.amount & ""
+                  })
+              ));
+              Set(Notice, "");
+              Set(Problem, "");
+              Set(CoreAnswer, "");
+              Navigate(CorrectionScreen)
+            DisplayMode: =If(Saving, DisplayMode.Disabled, DisplayMode.Edit)
+            Size: =11
+            Visible: =!IsBlank(Opened.review.rules_version)
+      - Approve:
+          Control: Classic/Button
+          Properties:
+            X: =760
+            Y: =690
+            Width: =110
+            Height: =40
+            Text: ="Approve"
+            OnSelect: |-
+              =With({sent: Opened.id, title: "Invoice " & Coalesce(Opened.values.invoice_number, "without a number") & ": "},
+                  With({answer: Work.ApproveInvoice(
+                          Opened.id,
+                          Opened.version,
+                          Opened.review.purchase_order.version,
+                          Opened.review.supplier.version,
+                          Opened.review.rules_version,
+                          ForAll(Filter(Reasons, accepted), code)
+                      )},
+                      IfError(answer.state,
+                          Set(Notice, "");
+                          Set(Problem, If(sent <> InvoiceId, title) & LookUp(Answers, status in Coalesce(Text(FirstError.Details.HttpStatusCode), FirstError.Message)).deciding);
+                          Set(CoreAnswer, FirstError.Details.HttpResponse),
+                          Set(Notice, If(sent <> InvoiceId, title) & If(answer.state = "approved",
+                              "The invoice is approved.",
+                              "Your approval is saved. Another person has to approve it too."
+                          ));
+                          Set(Problem, "");
+                          Set(CoreAnswer, "")
+                      );
+                      If(sent = InvoiceId, Select(OpenAgain))
+                  )
+              )
+            Size: =11
+            Visible: =!IsBlank(Opened.review.rules_version) && !Opened.review.can_only_be_rejected && CountIf(Reasons, !acceptable) = 0 && !IsBlank(Opened.review.purchase_order.version) && !IsBlank(Opened.review.supplier.version)
+            DisplayMode: =If(CountIf(Reasons, !accepted) = 0, DisplayMode.Edit, DisplayMode.Disabled)
+      - RejectReason:
+          Control: Classic/TextInput
+          Properties:
+            X: =890
+            Y: =690
+            Width: =336
+            Height: =40
+            Default: =RejectBecause
+            OnChange: =Set(RejectBecause, RejectReason.Text)
+            MaxLength: =200
+            AccessibleLabel: ="Why do you reject it?"
+            Size: =11
+            HintText: ="Why do you reject it?"
+            Visible: =!IsBlank(Opened.review.rules_version)
+      - Reject:
+          Control: Classic/Button
+          Properties:
+            X: =1236
+            Y: =690
+            Width: =110
+            Height: =40
+            Text: ="Reject"
+            OnSelect: |-
+              =With({sent: Opened.id, title: "Invoice " & Coalesce(Opened.values.invoice_number, "without a number") & ": "},
+                  With({answer: Work.RejectInvoice(Opened.id, Opened.version, TrimEnds(RejectReason.Text))},
+                      IfError(answer.state,
+                          Set(Notice, "");
+                          Set(Problem, If(sent <> InvoiceId, title) & LookUp(Answers, status in Coalesce(Text(FirstError.Details.HttpStatusCode), FirstError.Message)).deciding);
+                          Set(CoreAnswer, FirstError.Details.HttpResponse),
+                          Set(Notice, If(sent <> InvoiceId, title) & "The invoice is rejected.");
+                          Set(Problem, "");
+                          Set(CoreAnswer, "")
+                      );
+                      If(sent = InvoiceId, Select(OpenAgain))
+                  )
+              )
+            Size: =11
+            Visible: =!IsBlank(Opened.review.rules_version)
+            DisplayMode: =If(IsBlank(TrimEnds(RejectReason.Text)), DisplayMode.Disabled, DisplayMode.Edit)
+      - OpenAgain:
+          Control: Classic/Button
+          Properties:
+            X: =640
+            Y: =734
+            Width: =110
+            Height: =30
+            Text: ="Open it again"
+            OnSelect: |-
+              =Set(Opening, Opening + 1);
+              With({id: InvoiceId, asked: Opening},
+                  With({answer: Work.OpenInvoice(id)},
+                      IfError(answer.state,
+                          If(asked = Opening,
+                              Set(Problem, Coalesce(Problem, LookUp(Answers, status in Coalesce(Text(FirstError.Details.HttpStatusCode), FirstError.Message)).opening));
+                              Navigate(WaitingScreen)
+                          ),
+                          If(asked = Opening,
+                              Set(Opened, answer);
+                              ClearCollect(Reasons, ForAll(answer.review.reasons, {
+                                  code: Value,
+                                  acceptable: Value in answer.review.acceptable_reasons,
+                                  accepted: false
+                              }));
+                              With({page: Work.ShowPage(id, 1)},
+                                  IfError(page.image,
+                                      If(asked = Opening, Set(NoPage, LookUp(Answers, status in Coalesce(Text(FirstError.Details.HttpStatusCode), FirstError.Message)).opening)),
+                                      If(asked = Opening, Set(Shown, page); Set(NoPage, ""))
+                                  )
+                              )
+                          )
+                      )
+                  )
+              )
+            Visible: =false

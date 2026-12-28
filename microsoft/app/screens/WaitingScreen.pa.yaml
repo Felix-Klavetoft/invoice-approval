@@ -1,0 +1,153 @@
+Screens:
+  WaitingScreen:
+    Properties:
+      OnVisible: |-
+        =With({answer: Work.getwaitinginvoicesinvoiceswaitingget()},
+            IfError(CountRows(answer),
+                Clear(Waiting);
+                Set(ListProblem, LookUp(Answers, status in Coalesce(Text(FirstError.Details.HttpStatusCode), FirstError.Message)).opening),
+                ClearCollect(Waiting, answer);
+                Set(ListProblem, "")
+            )
+        )
+    Children:
+      - WaitingTitle:
+          Control: Label
+          Properties:
+            X: =20
+            Y: =12
+            Width: =900
+            Height: =40
+            Text: =If(ListProblem <> "", "Waiting invoices", CountRows(Waiting) = 0, "No invoice waits for a person", CountRows(Waiting) = 1, "1 invoice waits for a person", CountRows(Waiting) & " invoices wait for a person")
+            Size: =18
+            FontWeight: =FontWeight.Bold
+      - LoadAgain:
+          Control: Classic/Button
+          Properties:
+            X: =1186
+            Y: =14
+            Width: =160
+            Height: =36
+            Text: ="Load again"
+            OnSelect: |-
+              =With({answer: Work.getwaitinginvoicesinvoiceswaitingget()},
+                  IfError(CountRows(answer),
+                      Clear(Waiting);
+                      Set(ListProblem, LookUp(Answers, status in Coalesce(Text(FirstError.Details.HttpStatusCode), FirstError.Message)).opening),
+                      ClearCollect(Waiting, answer);
+                      Set(ListProblem, "")
+                  )
+              )
+            Size: =11
+      - MessageOnList:
+          Control: Label
+          Properties:
+            X: =20
+            Y: =60
+            Width: =1326
+            Height: =50
+            Text: =Message
+            Size: =11
+            Color: =If(Problem = "", RGBA(16, 92, 42, 1), RGBA(164, 38, 44, 1))
+            FontWeight: =FontWeight.Bold
+      - ListProblemText:
+          Control: Label
+          Properties:
+            X: =20
+            Y: =110
+            Width: =1326
+            Height: =30
+            Text: =ListProblem
+            Size: =11
+            Color: =RGBA(164, 38, 44, 1)
+            FontWeight: =FontWeight.Bold
+      - WaitingList:
+          Control: Gallery
+          Variant: Vertical
+          Properties:
+            X: =20
+            Y: =150
+            Width: =1326
+            Height: =600
+            Items: =Waiting
+            TemplateSize: =90
+            TemplatePadding: =0
+            ShowScrollbar: =true
+          Children:
+            - WaitingNumber:
+                Control: Label
+                Properties:
+                  X: =0
+                  Y: =4
+                  Width: =200
+                  Height: =80
+                  Text: =Coalesce(ThisItem.invoice_number, "No number")
+                  Size: =11
+                  FontWeight: =FontWeight.Bold
+            - WaitingSupplier:
+                Control: Label
+                Properties:
+                  X: =200
+                  Y: =4
+                  Width: =240
+                  Height: =80
+                  Text: =Coalesce(ThisItem.supplier, "No supplier")
+                  Size: =11
+            - WaitingTotal:
+                Control: Label
+                Properties:
+                  X: =440
+                  Y: =4
+                  Width: =140
+                  Height: =80
+                  Text: =If(IsBlank(ThisItem.total), "No total", ThisItem.total & " " & ThisItem.currency)
+                  Size: =11
+            - WaitingDate:
+                Control: Label
+                Properties:
+                  X: =580
+                  Y: =4
+                  Width: =110
+                  Height: =80
+                  Text: =If(IsBlank(ThisItem.date), "No date", Text(ThisItem.date, "yyyy-mm-dd"))
+                  Size: =11
+            - WaitingTime:
+                Control: Label
+                Properties:
+                  X: =690
+                  Y: =4
+                  Width: =150
+                  Height: =80
+                  Text: |-
+                    =With({hours: DateDiff(ThisItem.waiting_since, Now(), TimeUnit.Hours)}, If(hours < 1, "Less than an hour", hours < 24, hours & " h", RoundDown(hours / 24, 0) & " d"))
+                  Size: =11
+            - WaitingReasons:
+                Control: Label
+                Properties:
+                  X: =840
+                  Y: =4
+                  Width: =370
+                  Height: =80
+                  Text: =Concat(FirstN(ThisItem.reasons, 3), Coalesce(LookUp(ReasonWords, code = Value).text, Value), " ") & If(CountRows(ThisItem.reasons) > 3, " And " & CountRows(ThisItem.reasons) - 3 & " more.")
+                  Size: =10
+            - OpenInvoice:
+                Control: Classic/Button
+                Properties:
+                  X: =1216
+                  Y: =20
+                  Width: =100
+                  Height: =40
+                  Text: ="Open"
+                  OnSelect: |-
+                    =Set(Opening, Opening + 1);
+                    Set(InvoiceId, ThisItem.id);
+                    Set(Opened, Blank());
+                    Set(Shown, Blank());
+                    Set(Draft, Blank());
+                    Set(NoPage, "");
+                    Set(RejectBecause, "");
+                    Set(Notice, "");
+                    Set(Problem, "");
+                    Set(CoreAnswer, "");
+                    Navigate(InvoiceScreen)
+                  Size: =11

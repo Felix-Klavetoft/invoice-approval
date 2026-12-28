@@ -1,0 +1,325 @@
+Screens:
+  CorrectionScreen:
+    Children:
+      - PageNumberCorrection:
+          Control: Label
+          Properties:
+            X: =20
+            Y: =16
+            Width: =300
+            Height: =32
+            Text: =If(IsBlank(Shown), "The file", "Page " & Shown.number & " of " & Shown.page_count)
+            Size: =11
+            FontWeight: =FontWeight.Bold
+      - PagesCorrection:
+          Control: Gallery
+          Variant: Horizontal
+          Properties:
+            X: =330
+            Y: =12
+            Width: =290
+            Height: =40
+            Items: =Sequence(Shown.page_count)
+            TemplateSize: =72
+            TemplatePadding: =0
+            ShowScrollbar: =true
+            Visible: =Shown.page_count > 1
+          Children:
+            - PageButtonCorrection:
+                Control: Classic/Button
+                Properties:
+                  X: =0
+                  Y: =0
+                  Width: =68
+                  Height: =32
+                  Text: ="Page " & ThisItem.Value
+                  OnSelect: |-
+                    =With({asked: Opening},
+                        With({page: Work.ShowPage(Opened.id, ThisItem.Value)},
+                            IfError(page.image,
+                                If(asked = Opening, Set(NoPage, LookUp(Answers, status in Coalesce(Text(FirstError.Details.HttpStatusCode), FirstError.Message)).opening)),
+                                If(asked = Opening, Set(Shown, page); Set(NoPage, ""))
+                            )
+                        )
+                    )
+                  Size: =10
+      - PageImageCorrection:
+          Control: Image
+          Properties:
+            X: =20
+            Y: =60
+            Width: =600
+            Height: =690
+            Image: =Shown.image
+            ImagePosition: =ImagePosition.Fit
+            AccessibleLabel: ="A page of the invoice"
+            Visible: =NoPage = ""
+      - NoPageTextCorrection:
+          Control: Label
+          Properties:
+            X: =20
+            Y: =60
+            Width: =600
+            Height: =60
+            Text: =NoPage
+            Size: =11
+            Visible: =NoPage <> ""
+      - CorrectionTitle:
+          Control: Label
+          Properties:
+            X: =640
+            Y: =12
+            Width: =706
+            Height: =40
+            Text: ="Correct the values"
+            Size: =18
+            FontWeight: =FontWeight.Bold
+      - MessageOnCorrection:
+          Control: Label
+          Properties:
+            X: =640
+            Y: =56
+            Width: =706
+            Height: =76
+            Text: =Message
+            Size: =11
+            Color: =If(Problem = "", RGBA(16, 92, 42, 1), RGBA(164, 38, 44, 1))
+            FontWeight: =FontWeight.Bold
+      - CorrectionHelp:
+          Control: Label
+          Properties:
+            X: =640
+            Y: =134
+            Width: =706
+            Height: =44
+            Text: ="Write what the page shows. Leave a field empty when the page does not have the value. The invoice is matched with its order again when you save."
+            Size: =10
+      - DraftValueList:
+          Control: Gallery
+          Variant: Vertical
+          Properties:
+            X: =640
+            Y: =182
+            Width: =706
+            Height: =280
+            Items: =DraftValues
+            TemplateSize: =40
+            TemplatePadding: =0
+            ShowScrollbar: =true
+          Children:
+            - DraftLabel:
+                Control: Label
+                Properties:
+                  X: =0
+                  Y: =2
+                  Width: =150
+                  Height: =36
+                  Text: =ThisItem.label
+                  Size: =11
+            - ValueInput:
+                Control: Classic/TextInput
+                Properties:
+                  X: =150
+                  Y: =2
+                  Width: =540
+                  Height: =36
+                  Default: =ThisItem.text
+                  OnChange: |-
+                    =Patch(DraftValues, LookUp(DraftValues, name = ThisItem.name), {text: ValueInput.Text})
+                  MaxLength: =200
+                  AccessibleLabel: =ThisItem.label
+                  DisplayMode: =If(FormIsOpen, DisplayMode.Edit, DisplayMode.Disabled)
+                  Size: =11
+      - DraftLinesTitle:
+          Control: Label
+          Properties:
+            X: =640
+            Y: =468
+            Width: =706
+            Height: =28
+            Text: |-
+              ="Lines: description, quantity, unit price and amount. A line with only empty fields is left out."
+            Size: =10
+            FontWeight: =FontWeight.Bold
+      - DraftLineList:
+          Control: Gallery
+          Variant: Vertical
+          Properties:
+            X: =640
+            Y: =498
+            Width: =706
+            Height: =200
+            Items: =DraftLines
+            TemplateSize: =40
+            TemplatePadding: =0
+            ShowScrollbar: =true
+          Children:
+            - DescriptionInput:
+                Control: Classic/TextInput
+                Properties:
+                  X: =0
+                  Y: =2
+                  Width: =270
+                  Height: =36
+                  Default: =ThisItem.description
+                  OnChange: |-
+                    =Patch(DraftLines, LookUp(DraftLines, number = ThisItem.number), {
+                        description: DescriptionInput.Text,
+                        quantity: QuantityInput.Text,
+                        unit_price: UnitPriceInput.Text,
+                        amount: AmountInput.Text
+                    })
+                  MaxLength: =200
+                  AccessibleLabel: ="Line " & ThisItem.number & ", description"
+                  DisplayMode: =If(FormIsOpen, DisplayMode.Edit, DisplayMode.Disabled)
+                  Size: =11
+            - QuantityInput:
+                Control: Classic/TextInput
+                Properties:
+                  X: =274
+                  Y: =2
+                  Width: =90
+                  Height: =36
+                  Default: =ThisItem.quantity
+                  OnChange: |-
+                    =Patch(DraftLines, LookUp(DraftLines, number = ThisItem.number), {
+                        description: DescriptionInput.Text,
+                        quantity: QuantityInput.Text,
+                        unit_price: UnitPriceInput.Text,
+                        amount: AmountInput.Text
+                    })
+                  MaxLength: =200
+                  AccessibleLabel: ="Line " & ThisItem.number & ", quantity"
+                  DisplayMode: =If(FormIsOpen, DisplayMode.Edit, DisplayMode.Disabled)
+                  Size: =11
+            - UnitPriceInput:
+                Control: Classic/TextInput
+                Properties:
+                  X: =368
+                  Y: =2
+                  Width: =110
+                  Height: =36
+                  Default: =ThisItem.unit_price
+                  OnChange: |-
+                    =Patch(DraftLines, LookUp(DraftLines, number = ThisItem.number), {
+                        description: DescriptionInput.Text,
+                        quantity: QuantityInput.Text,
+                        unit_price: UnitPriceInput.Text,
+                        amount: AmountInput.Text
+                    })
+                  MaxLength: =200
+                  AccessibleLabel: ="Line " & ThisItem.number & ", unit price"
+                  DisplayMode: =If(FormIsOpen, DisplayMode.Edit, DisplayMode.Disabled)
+                  Size: =11
+            - AmountInput:
+                Control: Classic/TextInput
+                Properties:
+                  X: =482
+                  Y: =2
+                  Width: =110
+                  Height: =36
+                  Default: =ThisItem.amount
+                  OnChange: |-
+                    =Patch(DraftLines, LookUp(DraftLines, number = ThisItem.number), {
+                        description: DescriptionInput.Text,
+                        quantity: QuantityInput.Text,
+                        unit_price: UnitPriceInput.Text,
+                        amount: AmountInput.Text
+                    })
+                  MaxLength: =200
+                  AccessibleLabel: ="Line " & ThisItem.number & ", amount"
+                  DisplayMode: =If(FormIsOpen, DisplayMode.Edit, DisplayMode.Disabled)
+                  Size: =11
+            - RemoveLine:
+                Control: Classic/Button
+                Properties:
+                  X: =596
+                  Y: =2
+                  Width: =94
+                  Height: =36
+                  Text: ="Remove"
+                  OnSelect: =Remove(DraftLines, LookUp(DraftLines, number = ThisItem.number))
+                  DisplayMode: =If(FormIsOpen, DisplayMode.Edit, DisplayMode.Disabled)
+                  Size: =11
+      - SaveCorrection:
+          Control: Classic/Button
+          Properties:
+            X: =640
+            Y: =708
+            Width: =200
+            Height: =40
+            Text: ="Save the correction"
+            OnSelect: |-
+              =Set(Saving, true);
+              Set(Notice, "");
+              Set(Problem, "");
+              Set(CoreAnswer, "");
+              With({title: Draft.title},
+                  With({answer: Work.CorrectInvoice(Draft.id, Draft.version, {
+                          supplier: TrimEnds(LookUp(DraftValues, name = "supplier").text),
+                          invoice_number: TrimEnds(LookUp(DraftValues, name = "invoice_number").text),
+                          order_number: TrimEnds(LookUp(DraftValues, name = "order_number").text),
+                          date: TrimEnds(LookUp(DraftValues, name = "date").text),
+                          currency: TrimEnds(LookUp(DraftValues, name = "currency").text),
+                          tax: TrimEnds(LookUp(DraftValues, name = "tax").text),
+                          total: TrimEnds(LookUp(DraftValues, name = "total").text),
+                          lines: ForAll(
+                              Filter(DraftLines, TrimEnds(description & quantity & unit_price & amount) <> ""),
+                              {
+                                  description: TrimEnds(description),
+                                  quantity: TrimEnds(quantity),
+                                  unit_price: TrimEnds(unit_price),
+                                  amount: TrimEnds(amount)
+                              }
+                          )
+                      })},
+                      Set(Saving, false);
+                      IfError(answer.state,
+                          Set(Problem, Problem & If(!IsBlank(Problem), " ") & If(App.ActiveScreen <> CorrectionScreen, title) & LookUp(Answers, status in Coalesce(Text(FirstError.Details.HttpStatusCode), FirstError.Message)).deciding);
+                          Set(CoreAnswer, FirstError.Details.HttpResponse),
+                          Set(Draft, Blank());
+                          Set(Notice, Notice & If(!IsBlank(Notice), " ") & If(App.ActiveScreen <> CorrectionScreen,
+                              title & "Your correction is saved.",
+                              answer.state = "approved",
+                              "Your correction is saved. The invoice now goes through and is approved.",
+                              "Your correction is saved. The invoice still waits."
+                          ));
+                          If(App.ActiveScreen = CorrectionScreen, Navigate(InvoiceScreen))
+                      )
+                  )
+              )
+            DisplayMode: =If(FormIsOpen, DisplayMode.Edit, DisplayMode.Disabled)
+            Size: =11
+      - AddLine:
+          Control: Classic/Button
+          Properties:
+            X: =850
+            Y: =708
+            Width: =170
+            Height: =40
+            Text: ="Add an empty line"
+            OnSelect: |-
+              =Collect(DraftLines, {
+                  number: Last(DraftLines).number + 1,
+                  description: "",
+                  quantity: "",
+                  unit_price: "",
+                  amount: ""
+              })
+            DisplayMode: =If(FormIsOpen, DisplayMode.Edit, DisplayMode.Disabled)
+            Size: =11
+      - LeaveCorrection:
+          Control: Classic/Button
+          Properties:
+            X: =1030
+            Y: =708
+            Width: =220
+            Height: =40
+            Text: ="Leave without saving"
+            OnSelect: |-
+              =Set(Draft, Blank());
+              Set(Problem, "");
+              Set(CoreAnswer, "");
+              Navigate(InvoiceScreen)
+            DisplayMode: =If(Saving, DisplayMode.Disabled, DisplayMode.Edit)
+            Size: =11

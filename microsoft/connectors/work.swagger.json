@@ -1,0 +1,1649 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "Work",
+    "description": "Finds, opens, corrects, approves and rejects invoices for the person who is signed in.",
+    "version": "1.0"
+  },
+  "host": "core-service.example",
+  "basePath": "/",
+  "schemes": ["https"],
+  "consumes": ["application/json"],
+  "produces": ["application/json"],
+  "paths": {
+    "/invoices": {
+      "get": {
+        "operationId": "get_invoices_invoices_get",
+        "summary": "Find invoices",
+        "description": "Finds invoices by supplier, state or date of issue, and says how many there are.",
+        "parameters": [
+          {
+            "name": "supplier",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]+$",
+            "description": "The name of the supplier, or a part of it.",
+            "x-ms-summary": "Supplier"
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "enum": ["received", "read", "waiting_for_person", "approved", "rejected", "failed"],
+            "description": "The state of the invoices.",
+            "x-ms-summary": "State"
+          },
+          {
+            "name": "issued_from",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "description": "The first date of issue, as text such as 2026-03-01.",
+            "x-ms-summary": "Issued from"
+          },
+          {
+            "name": "issued_to",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "description": "The last date of issue, as text such as 2026-03-31.",
+            "x-ms-summary": "Issued to"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The invoices that the person may see.",
+            "schema": { "$ref": "#/definitions/FoundInvoices" }
+          },
+          "401": {
+            "description": "The sign-in is missing or no longer valid.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "403": {
+            "description": "The person does not have the right to do this.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "422": {
+            "description": "A field is missing or wrong, or is not described here.",
+            "schema": { "$ref": "#/definitions/WrongFields" }
+          },
+          "503": {
+            "description": "The records are in use by another request, the database does not answer, or the sign-in cannot be checked now. Try again in a moment.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          }
+        }
+      }
+    },
+    "/invoices/status": {
+      "get": {
+        "operationId": "get_status_invoices_status_get",
+        "summary": "Show the status of an invoice",
+        "description": "Shows the state and the history of the invoices with one number.",
+        "parameters": [
+          {
+            "name": "invoice_number",
+            "in": "query",
+            "required": true,
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]+$",
+            "description": "The number of the invoice.",
+            "x-ms-summary": "Invoice number"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The invoices with that number that the person may see.",
+            "schema": { "$ref": "#/definitions/InvoiceStatuses" }
+          },
+          "401": {
+            "description": "The sign-in is missing or no longer valid.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "403": {
+            "description": "The person does not have the right to do this.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "422": {
+            "description": "A field is missing or wrong, or is not described here.",
+            "schema": { "$ref": "#/definitions/WrongFields" }
+          },
+          "503": {
+            "description": "The records are in use by another request, the database does not answer, or the sign-in cannot be checked now. Try again in a moment.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          }
+        }
+      }
+    },
+    "/invoices/waiting": {
+      "get": {
+        "operationId": "get_waiting_invoices_invoices_waiting_get",
+        "summary": "List waiting invoices",
+        "description": "Lists the invoices that wait for a person to decide.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The waiting invoices that the person may see.",
+            "schema": {
+              "type": "array",
+              "items": { "$ref": "#/definitions/WaitingInvoice" }
+            }
+          },
+          "401": {
+            "description": "The sign-in is missing or no longer valid.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "403": {
+            "description": "The person does not have the right to do this.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "503": {
+            "description": "The records are in use by another request, the database does not answer, or the sign-in cannot be checked now. Try again in a moment.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          }
+        }
+      }
+    },
+    "/invoices/{invoice_id}": {
+      "get": {
+        "operationId": "OpenInvoice",
+        "summary": "Open an invoice",
+        "description": "Shows what was read from an invoice, where it stands in the file, and what a person needs to decide.",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "type": "string",
+            "format": "uuid",
+            "description": "The id of the invoice.",
+            "x-ms-summary": "Invoice id",
+            "x-ms-url-encoding": "single"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The invoice.",
+            "schema": { "$ref": "#/definitions/OpenedInvoice" }
+          },
+          "401": {
+            "description": "The sign-in is missing or no longer valid.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "403": {
+            "description": "The person does not have the right to do this.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "404": {
+            "description": "The invoice does not exist, or the person may not see it.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "422": {
+            "description": "A field is missing or wrong, or is not described here.",
+            "schema": { "$ref": "#/definitions/WrongFields" }
+          },
+          "503": {
+            "description": "The records are in use by another request, the database does not answer, or the sign-in cannot be checked now. Try again in a moment.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          }
+        }
+      }
+    },
+    "/invoices/{invoice_id}/pages/{number}": {
+      "get": {
+        "operationId": "ShowPage",
+        "summary": "Show a page",
+        "description": "Shows one page of the file of an invoice as an image.",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "type": "string",
+            "format": "uuid",
+            "description": "The id of the invoice.",
+            "x-ms-summary": "Invoice id",
+            "x-ms-url-encoding": "single"
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "type": "integer",
+            "minimum": 1,
+            "description": "The number of the page, from 1.",
+            "x-ms-summary": "Page number",
+            "x-ms-url-encoding": "single"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page.",
+            "schema": { "$ref": "#/definitions/PageView" }
+          },
+          "401": {
+            "description": "The sign-in is missing or no longer valid.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "403": {
+            "description": "The person does not have the right to do this.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "404": {
+            "description": "The invoice or the page does not exist, or the person may not see the invoice.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "409": {
+            "description": "The page cannot be drawn. The text says why.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "422": {
+            "description": "A field is missing or wrong, or is not described here.",
+            "schema": { "$ref": "#/definitions/WrongFields" }
+          },
+          "503": {
+            "description": "The records are in use by another request, the database does not answer, or the sign-in cannot be checked now. Try again in a moment.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          }
+        }
+      }
+    },
+    "/invoices/{invoice_id}/corrections": {
+      "post": {
+        "operationId": "CorrectInvoice",
+        "summary": "Correct an invoice",
+        "description": "Replaces the values that were read from an invoice, and matches it again. Send every value, also those that were right. A text with a control character inside, such as a tab or a line break, is refused with 422.",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "type": "string",
+            "format": "uuid",
+            "description": "The id of the invoice.",
+            "x-ms-summary": "Invoice id",
+            "x-ms-url-encoding": "single"
+          },
+          {
+            "name": "correction",
+            "in": "body",
+            "required": true,
+            "schema": { "$ref": "#/definitions/Correction" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The invoice after the correction.",
+            "schema": { "$ref": "#/definitions/Decision" }
+          },
+          "401": {
+            "description": "The sign-in is missing or no longer valid.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "403": {
+            "description": "The person does not have the right to do this.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "404": {
+            "description": "The invoice does not exist, or the person may not see it.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "409": {
+            "description": "The decision is not accepted. The text says why, such as a newer version of the invoice.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "413": {
+            "description": "The request is larger than 50 MB. The answer is plain text."
+          },
+          "422": {
+            "description": "A field is missing or wrong, or is not described here.",
+            "schema": { "$ref": "#/definitions/WrongFields" }
+          },
+          "503": {
+            "description": "The records are in use by another request, the database does not answer, or the sign-in cannot be checked now. Try again in a moment.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          }
+        }
+      }
+    },
+    "/invoices/{invoice_id}/approvals": {
+      "post": {
+        "operationId": "ApproveInvoice",
+        "summary": "Approve an invoice",
+        "description": "Approves the version of the invoice that the person saw.",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "type": "string",
+            "format": "uuid",
+            "description": "The id of the invoice.",
+            "x-ms-summary": "Invoice id",
+            "x-ms-url-encoding": "single"
+          },
+          {
+            "name": "approval",
+            "in": "body",
+            "required": true,
+            "schema": { "$ref": "#/definitions/Approval" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The invoice after the approval. It still waits when another person has to approve it too.",
+            "schema": { "$ref": "#/definitions/Decision" }
+          },
+          "401": {
+            "description": "The sign-in is missing or no longer valid.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "403": {
+            "description": "The person does not have the right to do this.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "404": {
+            "description": "The invoice does not exist, or the person may not see it.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "409": {
+            "description": "The decision is not accepted. The text says why, such as a newer version of the invoice.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "413": {
+            "description": "The request is larger than 50 MB. The answer is plain text."
+          },
+          "422": {
+            "description": "A field is missing or wrong, or is not described here.",
+            "schema": { "$ref": "#/definitions/WrongFields" }
+          },
+          "503": {
+            "description": "The records are in use by another request, the database does not answer, or the sign-in cannot be checked now. Try again in a moment.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          }
+        }
+      }
+    },
+    "/invoices/{invoice_id}/rejections": {
+      "post": {
+        "operationId": "RejectInvoice",
+        "summary": "Reject an invoice",
+        "description": "Rejects the version of the invoice that the person saw.",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "type": "string",
+            "format": "uuid",
+            "description": "The id of the invoice.",
+            "x-ms-summary": "Invoice id",
+            "x-ms-url-encoding": "single"
+          },
+          {
+            "name": "rejection",
+            "in": "body",
+            "required": true,
+            "schema": { "$ref": "#/definitions/Rejection" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The rejected invoice.",
+            "schema": { "$ref": "#/definitions/Decision" }
+          },
+          "401": {
+            "description": "The sign-in is missing or no longer valid.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "403": {
+            "description": "The person does not have the right to do this.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "404": {
+            "description": "The invoice does not exist, or the person may not see it.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "409": {
+            "description": "The decision is not accepted. The text says why, such as a newer version of the invoice.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          },
+          "413": {
+            "description": "The request is larger than 50 MB. The answer is plain text."
+          },
+          "422": {
+            "description": "A field is missing or wrong, or is not described here.",
+            "schema": { "$ref": "#/definitions/WrongFields" }
+          },
+          "503": {
+            "description": "The records are in use by another request, the database does not answer, or the sign-in cannot be checked now. Try again in a moment.",
+            "schema": { "$ref": "#/definitions/Problem" }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "FoundInvoices": {
+      "type": "object",
+      "required": ["count", "invoices"],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "description": "How many invoices match.",
+          "x-ms-summary": "Count"
+        },
+        "invoices": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/FoundInvoice" },
+          "description": "The invoices, newest first. At most 20 are shown.",
+          "x-ms-summary": "Invoices"
+        }
+      }
+    },
+    "FoundInvoice": {
+      "type": "object",
+      "required": ["id", "state", "supplier", "invoice_number", "date", "currency", "total"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The id of the invoice.",
+          "x-ms-summary": "Invoice id"
+        },
+        "state": {
+          "type": "string",
+          "enum": ["received", "read", "waiting_for_person", "approved", "rejected", "failed"],
+          "description": "The state of the invoice.",
+          "x-ms-summary": "State"
+        },
+        "supplier": {
+          "type": "string",
+          "x-nullable": true,
+          "description": "The name of the supplier. Empty when it is not read.",
+          "x-ms-summary": "Supplier"
+        },
+        "invoice_number": {
+          "type": "string",
+          "x-nullable": true,
+          "description": "The number of the invoice. Empty when it is not read.",
+          "x-ms-summary": "Invoice number"
+        },
+        "date": {
+          "type": "string",
+          "format": "date",
+          "x-nullable": true,
+          "description": "The date of issue, such as 2026-03-14. Empty when it is not read.",
+          "x-ms-summary": "Date"
+        },
+        "currency": {
+          "type": "string",
+          "x-nullable": true,
+          "description": "The currency, such as GBP. Empty when it is not read.",
+          "x-ms-summary": "Currency"
+        },
+        "total": {
+          "type": "string",
+          "x-nullable": true,
+          "description": "The total with tax, as text such as 1250.50. Empty when it is not read.",
+          "x-ms-summary": "Total"
+        }
+      }
+    },
+    "InvoiceStatuses": {
+      "type": "object",
+      "required": ["count", "invoices"],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "description": "How many invoices match.",
+          "x-ms-summary": "Count"
+        },
+        "invoices": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/InvoiceStatus" },
+          "description": "The invoices, newest first. At most 5 are shown.",
+          "x-ms-summary": "Invoices"
+        }
+      }
+    },
+    "InvoiceStatus": {
+      "type": "object",
+      "required": [
+        "id",
+        "state",
+        "supplier",
+        "invoice_number",
+        "date",
+        "currency",
+        "total",
+        "rejected_because",
+        "history"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The id of the invoice.",
+          "x-ms-summary": "Invoice id"
+        },
+        "state": {
+          "type": "string",
+          "enum": ["received", "read", "waiting_for_person", "approved", "rejected", "failed"],
+          "description": "The state of the invoice.",
+          "x-ms-summary": "State"
+        },
+        "supplier": {
+          "type": "string",
+          "x-nullable": true,
+          "description": "The name of the supplier. Empty when it is not read.",
+          "x-ms-summary": "Supplier"
+        },
+        "invoice_number": {
+          "type": "string",
+          "x-nullable": true,
+          "description": "The number of the invoice. Empty when it is not read.",
+          "x-ms-summary": "Invoice number"
+        },
+        "date": {
+          "type": "string",
+          "format": "date",
+          "x-nullable": true,
+          "description": "The date of issue, such as 2026-03-14. Empty when it is not read.",
+          "x-ms-summary": "Date"
+        },
+        "currency": {
+          "type": "string",
+          "x-nullable": true,
+          "description": "The currency, such as GBP. Empty when it is not read.",
+          "x-ms-summary": "Currency"
+        },
+        "total": {
+          "type": "string",
+          "x-nullable": true,
+          "description": "The total with tax, as text such as 1250.50. Empty when it is not read.",
+          "x-ms-summary": "Total"
+        },
+        "rejected_because": {
+          "type": "string",
+          "x-nullable": true,
+          "description": "Why a person rejected the invoice. Empty when nobody did.",
+          "x-ms-summary": "Rejected because"
+        },
+        "history": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Event" },
+          "description": "What has happened to the invoice, oldest first.",
+          "x-ms-summary": "History"
+        }
+      }
+    },
+    "Event": {
+      "type": "object",
+      "required": ["changed_at", "who", "what", "reasons"],
+      "properties": {
+        "changed_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When it happened.",
+          "x-ms-summary": "Changed at"
+        },
+        "who": {
+          "type": "string",
+          "description": "Who did it: a person's id or the name of a program.",
+          "x-ms-summary": "Who"
+        },
+        "what": {
+          "type": "string",
+          "enum": [
+            "received",
+            "read",
+            "waiting_for_person",
+            "approved",
+            "rejected",
+            "failed",
+            "approval_given"
+          ],
+          "description": "The new state, or approval_given when a person approved.",
+          "x-ms-summary": "What"
+        },
+        "reasons": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Reason" },
+          "description": "Why a person has to decide.",
+          "x-ms-summary": "Reasons"
+        }
+      }
+    },
+    "WaitingInvoice": {
+      "type": "object",
+      "required": [
+        "id",
+        "version",
+        "responsible",
+        "supplier",
+        "invoice_number",
+        "order_number",
+        "date",
+        "currency",
+        "total",
+        "waiting_since",
+        "reasons"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The id of the invoice.",
+          "x-ms-summary": "Invoice id"
+        },
+        "version": {
+          "type": "integer",
+          "description": "The version of the invoice. Send it with a decision.",
+          "x-ms-summary": "Version"
+        },
+        "responsible": {
+          "type": "string",
+          "format": "uuid",
+          "x-nullable": true,
+          "description": "The id of the person who is responsible for the invoice. Empty when nobody is.",
+          "x-ms-summary": "Responsible"
+        },
+        "supplier": {
+          "type": "string",
+          "x-nullable": true,
+          "description": "The name of the supplier. Empty when it is not read.",
+          "x-ms-summary": "Supplier"
+        },
+        "invoice_number": {
+          "type": "string",
+          "x-nullable": true,
+          "description": "The number of the invoice. Empty when it is not read.",
+          "x-ms-summary": "Invoice number"
+        },
+        "order_number": {
+          "type": "string",
+          "x-nullable": true,
+          "description": "The number of the purchase order. Empty when it is not read.",
+          "x-ms-summary": "Order number"
+        },
+        "date": {
+          "type": "string",
+          "format": "date",
+          "x-nullable": true,
+          "description": "The date of issue, such as 2026-03-14. Empty when it is not read.",
+          "x-ms-summary": "Date"
+        },
+        "currency": {
+          "type": "string",
+          "x-nullable": true,
+          "description": "The currency, such as GBP. Empty when it is not read.",
+          "x-ms-summary": "Currency"
+        },
+        "total": {
+          "type": "string",
+          "x-nullable": true,
+          "description": "The total with tax, as text such as 1250.50. Empty when it is not read.",
+          "x-ms-summary": "Total"
+        },
+        "waiting_since": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the invoice first waited for a person.",
+          "x-ms-summary": "Waiting since"
+        },
+        "reasons": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Reason" },
+          "description": "Why the invoice waits, from its last matching.",
+          "x-ms-summary": "Reasons"
+        }
+      }
+    },
+    "OpenedInvoice": {
+      "type": "object",
+      "required": [
+        "id",
+        "version",
+        "document_id",
+        "place_in_document",
+        "state",
+        "responsible",
+        "rejected_because",
+        "history",
+        "values",
+        "sources",
+        "review"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The id of the invoice.",
+          "x-ms-summary": "Invoice id"
+        },
+        "version": {
+          "type": "integer",
+          "description": "The version of the invoice. Send it with a decision.",
+          "x-ms-summary": "Version"
+        },
+        "document_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The id of the file.",
+          "x-ms-summary": "Document id"
+        },
+        "place_in_document": {
+          "type": "integer",
+          "description": "The place of the invoice in the file, from 1.",
+          "x-ms-summary": "Place in the file"
+        },
+        "state": {
+          "type": "string",
+          "enum": ["received", "read", "waiting_for_person", "approved", "rejected", "failed"],
+          "description": "The state of the invoice.",
+          "x-ms-summary": "State"
+        },
+        "responsible": {
+          "type": "string",
+          "format": "uuid",
+          "x-nullable": true,
+          "description": "The id of the person who is responsible for the invoice. Empty when nobody is.",
+          "x-ms-summary": "Responsible"
+        },
+        "rejected_because": {
+          "type": "string",
+          "x-nullable": true,
+          "description": "Why a person rejected the invoice. Empty when nobody did.",
+          "x-ms-summary": "Rejected because"
+        },
+        "history": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Change" },
+          "description": "Each change of the invoice, oldest first.",
+          "x-ms-summary": "History"
+        },
+        "values": { "$ref": "#/definitions/ReadValues" },
+        "sources": { "$ref": "#/definitions/ValueSources" },
+        "review": { "$ref": "#/definitions/Review" }
+      }
+    },
+    "Change": {
+      "type": "object",
+      "description": "A change of the invoice or of an approval. What the record held is not here.",
+      "required": ["changed_at", "who", "table_name"],
+      "properties": {
+        "changed_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When it happened.",
+          "x-ms-summary": "Changed at"
+        },
+        "who": {
+          "type": "string",
+          "description": "Who did it: a person's id or the name of a program.",
+          "x-ms-summary": "Who"
+        },
+        "table_name": {
+          "type": "string",
+          "description": "The kind of record that changed.",
+          "x-ms-summary": "Record"
+        }
+      }
+    },
+    "ReadValues": {
+      "type": "object",
+      "description": "What was read from the invoice. Empty before it is read.",
+      "x-ms-summary": "Values",
+      "x-nullable": true,
+      "required": [
+        "supplier",
+        "invoice_number",
+        "order_number",
+        "date",
+        "currency",
+        "lines",
+        "tax",
+        "total",
+        "bank_accounts",
+        "document_faults"
+      ],
+      "properties": {
+        "supplier": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "x-nullable": true,
+          "description": "The name of the supplier. Empty when it is not read.",
+          "x-ms-summary": "Supplier"
+        },
+        "invoice_number": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "x-nullable": true,
+          "description": "The number of the invoice. Empty when it is not read.",
+          "x-ms-summary": "Invoice number"
+        },
+        "order_number": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "x-nullable": true,
+          "description": "The number of the purchase order. Empty when it is not read.",
+          "x-ms-summary": "Order number"
+        },
+        "date": {
+          "type": "string",
+          "format": "date",
+          "x-nullable": true,
+          "description": "The date of issue, such as 2026-03-14. Empty when it is not read.",
+          "x-ms-summary": "Date"
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$",
+          "x-nullable": true,
+          "description": "The currency in three capital letters, such as GBP. Empty when it is not read.",
+          "x-ms-summary": "Currency"
+        },
+        "lines": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Line" },
+          "description": "The lines of the invoice.",
+          "x-ms-summary": "Lines"
+        },
+        "tax": {
+          "type": "string",
+          "x-nullable": true,
+          "description": "The tax, as text such as 1250.50. Empty when it is not read.",
+          "x-ms-summary": "Tax"
+        },
+        "total": {
+          "type": "string",
+          "x-nullable": true,
+          "description": "The total with tax, as text such as 1250.50. Empty when it is not read.",
+          "x-ms-summary": "Total"
+        },
+        "bank_accounts": {
+          "type": "array",
+          "x-nullable": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$"
+          },
+          "description": "The bank accounts on the invoice. Empty when they were not looked for.",
+          "x-ms-summary": "Bank accounts"
+        },
+        "document_faults": {
+          "type": "array",
+          "x-nullable": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "credit_note",
+              "several_invoices",
+              "hidden_text",
+              "not_readable",
+              "payment_made"
+            ]
+          },
+          "description": "What the check of the file found. Empty when the file was not checked.",
+          "x-ms-summary": "Faults of the document"
+        },
+        "not_read": {
+          "type": "string",
+          "enum": ["reader_cannot_read", "reader_did_not_answer"],
+          "x-nullable": true,
+          "description": "Why no reader could read the invoice. Empty when it was read.",
+          "x-ms-summary": "Not read because"
+        }
+      }
+    },
+    "Line": {
+      "type": "object",
+      "required": ["description", "quantity", "unit_price", "amount"],
+      "properties": {
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "x-nullable": true,
+          "description": "What the line is for. Empty when it is not read.",
+          "x-ms-summary": "Description"
+        },
+        "quantity": {
+          "type": "string",
+          "x-nullable": true,
+          "description": "How many, as text such as 2.5. Empty when it is not read.",
+          "x-ms-summary": "Quantity"
+        },
+        "unit_price": {
+          "type": "string",
+          "x-nullable": true,
+          "description": "The price of one, as text such as 4.50. Empty when it is not read.",
+          "x-ms-summary": "Unit price"
+        },
+        "amount": {
+          "type": "string",
+          "x-nullable": true,
+          "description": "The sum of the line, as text such as 11.25. Empty when it is not read.",
+          "x-ms-summary": "Amount"
+        }
+      }
+    },
+    "ValueSources": {
+      "type": "object",
+      "description": "Where each value comes from. Empty when nothing is known about it.",
+      "x-ms-summary": "Sources",
+      "x-nullable": true,
+      "properties": {
+        "supplier": { "$ref": "#/definitions/SourceWithProposal" },
+        "invoice_number": { "$ref": "#/definitions/SourceWithProposal" },
+        "order_number": { "$ref": "#/definitions/SourceWithProposal" },
+        "date": { "$ref": "#/definitions/SourceWithProposal" },
+        "currency": { "$ref": "#/definitions/SourceWithProposal" },
+        "lines": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/LineSources" },
+          "description": "Where the values of each line come from.",
+          "x-ms-summary": "Lines"
+        },
+        "tax": { "$ref": "#/definitions/Source" },
+        "total": { "$ref": "#/definitions/Source" }
+      }
+    },
+    "LineSources": {
+      "type": "object",
+      "properties": {
+        "description": { "$ref": "#/definitions/Source" },
+        "quantity": { "$ref": "#/definitions/Source" },
+        "unit_price": { "$ref": "#/definitions/Source" },
+        "amount": { "$ref": "#/definitions/Source" }
+      }
+    },
+    "Source": {
+      "type": "object",
+      "properties": {
+        "places": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Place" },
+          "description": "Where the value stands in the file.",
+          "x-ms-summary": "Places"
+        },
+        "confidence": {
+          "type": "string",
+          "enum": ["high", "medium", "low"],
+          "x-nullable": true,
+          "description": "How sure the reader is of the value. Empty when it is not known.",
+          "x-ms-summary": "Confidence"
+        },
+        "corrected_by": {
+          "type": "string",
+          "description": "The person who wrote the value.",
+          "x-ms-summary": "Corrected by"
+        },
+        "missing": {
+          "type": "string",
+          "enum": [
+            "not_answered",
+            "no_source",
+            "two_readings",
+            "contradiction",
+            "does_not_add_up",
+            "not_usable"
+          ],
+          "description": "Why there is no value.",
+          "x-ms-summary": "Missing because"
+        }
+      },
+      "description": "Where a value comes from: places in the file, a person, or the reason why it is missing.",
+      "x-nullable": true
+    },
+    "SourceWithProposal": {
+      "type": "object",
+      "properties": {
+        "places": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Place" },
+          "description": "Where the value stands in the file.",
+          "x-ms-summary": "Places"
+        },
+        "confidence": {
+          "type": "string",
+          "enum": ["high", "medium", "low"],
+          "x-nullable": true,
+          "description": "How sure the reader is of the value. Empty when it is not known.",
+          "x-ms-summary": "Confidence"
+        },
+        "corrected_by": {
+          "type": "string",
+          "description": "The person who wrote the value.",
+          "x-ms-summary": "Corrected by"
+        },
+        "missing": {
+          "type": "string",
+          "enum": [
+            "not_answered",
+            "no_source",
+            "two_readings",
+            "contradiction",
+            "does_not_add_up",
+            "not_usable"
+          ],
+          "description": "Why there is no value.",
+          "x-ms-summary": "Missing because"
+        },
+        "proposed": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]+$",
+          "description": "What the model read for a missing value. It is not confirmed, so a person has to compare it with the page.",
+          "x-ms-summary": "Model read, not confirmed"
+        }
+      },
+      "description": "Where a value comes from: places in the file, a person, or the reason why it is missing.",
+      "x-nullable": true
+    },
+    "Place": {
+      "type": "object",
+      "required": ["page", "left", "bottom", "right", "top"],
+      "properties": {
+        "page": {
+          "type": "integer",
+          "description": "The number of the page, from 1.",
+          "x-ms-summary": "Page"
+        },
+        "left": {
+          "type": "number",
+          "description": "The left edge, in points from the left of the page.",
+          "x-ms-summary": "Left"
+        },
+        "bottom": {
+          "type": "number",
+          "description": "The bottom edge, in points from the bottom of the page.",
+          "x-ms-summary": "Bottom"
+        },
+        "right": {
+          "type": "number",
+          "description": "The right edge, in points from the left of the page.",
+          "x-ms-summary": "Right"
+        },
+        "top": {
+          "type": "number",
+          "description": "The top edge, in points from the bottom of the page.",
+          "x-ms-summary": "Top"
+        }
+      }
+    },
+    "Review": {
+      "type": "object",
+      "description": "What a person needs to decide. Empty when the invoice does not wait for one.",
+      "x-ms-summary": "Review",
+      "x-nullable": true,
+      "required": [
+        "reasons",
+        "acceptable_reasons",
+        "can_only_be_rejected",
+        "rules_version",
+        "purchase_order",
+        "left_on_order",
+        "supplier",
+        "people_needed",
+        "approved_by"
+      ],
+      "properties": {
+        "reasons": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Reason" },
+          "description": "Why a person has to decide. Send them with an approval.",
+          "x-ms-summary": "Reasons"
+        },
+        "acceptable_reasons": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Reason" },
+          "description": "The reasons that a person may accept. The others have to be solved first.",
+          "x-ms-summary": "Reasons a person may accept"
+        },
+        "can_only_be_rejected": {
+          "type": "boolean",
+          "description": "True when the invoice can never be approved.",
+          "x-ms-summary": "Can only be rejected"
+        },
+        "rules_version": {
+          "type": "integer",
+          "description": "Send it with an approval.",
+          "x-ms-summary": "Version of the rules"
+        },
+        "purchase_order": { "$ref": "#/definitions/PurchaseOrder" },
+        "left_on_order": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/LineLeft" },
+          "description": "What is left on each line of the order.",
+          "x-ms-summary": "Left on the order"
+        },
+        "supplier": { "$ref": "#/definitions/Supplier" },
+        "people_needed": {
+          "type": "integer",
+          "description": "How many people have to approve the invoice.",
+          "x-ms-summary": "People needed"
+        },
+        "approved_by": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Who has approved this version of the invoice.",
+          "x-ms-summary": "Approved by"
+        }
+      }
+    },
+    "PurchaseOrder": {
+      "type": "object",
+      "description": "The order that the invoice names. Empty when it is not known.",
+      "x-ms-summary": "Purchase order",
+      "x-nullable": true,
+      "required": ["order_number", "supplier_number", "currency", "lines", "id", "version"],
+      "properties": {
+        "order_number": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "description": "The number of the order.",
+          "x-ms-summary": "Order number"
+        },
+        "supplier_number": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "description": "The number of the supplier.",
+          "x-ms-summary": "Supplier number"
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$",
+          "description": "The currency, such as GBP.",
+          "x-ms-summary": "Currency"
+        },
+        "responsible": {
+          "type": "string",
+          "format": "uuid",
+          "x-nullable": true,
+          "description": "The id of the person who is responsible for the order. Empty when nobody is.",
+          "x-ms-summary": "Responsible"
+        },
+        "lines": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/OrderLine" },
+          "description": "The lines of the order.",
+          "x-ms-summary": "Lines"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The id of the order.",
+          "x-ms-summary": "Order id"
+        },
+        "version": {
+          "type": "integer",
+          "description": "The version of the order. Send it with an approval.",
+          "x-ms-summary": "Version"
+        }
+      }
+    },
+    "OrderLine": {
+      "type": "object",
+      "required": ["line_number", "description", "quantity", "unit_price"],
+      "properties": {
+        "line_number": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9999,
+          "description": "The number of the line on the order.",
+          "x-ms-summary": "Line number"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "description": "What the line is for.",
+          "x-ms-summary": "Description"
+        },
+        "quantity": {
+          "type": "string",
+          "description": "How many were ordered, as text such as 2.5.",
+          "x-ms-summary": "Quantity"
+        },
+        "unit_price": {
+          "type": "string",
+          "description": "The price of one, as text such as 4.50.",
+          "x-ms-summary": "Unit price"
+        }
+      }
+    },
+    "LineLeft": {
+      "type": "object",
+      "required": ["line_number", "quantity_left"],
+      "properties": {
+        "line_number": {
+          "type": "integer",
+          "description": "The number of the line on the order.",
+          "x-ms-summary": "Line number"
+        },
+        "quantity_left": {
+          "type": "string",
+          "description": "How many are not used by another invoice, as text such as 2.5.",
+          "x-ms-summary": "Quantity left"
+        }
+      }
+    },
+    "Supplier": {
+      "type": "object",
+      "description": "The supplier of the invoice. Empty when it is not known.",
+      "x-ms-summary": "Supplier",
+      "x-nullable": true,
+      "required": ["supplier_number", "name", "bank_account", "id", "version"],
+      "properties": {
+        "supplier_number": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "description": "The number of the supplier.",
+          "x-ms-summary": "Supplier number"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "description": "The name of the supplier.",
+          "x-ms-summary": "Name"
+        },
+        "bank_account": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "description": "The bank account of the supplier.",
+          "x-ms-summary": "Bank account"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The id of the supplier.",
+          "x-ms-summary": "Supplier id"
+        },
+        "version": {
+          "type": "integer",
+          "description": "The version of the supplier. Send it with an approval.",
+          "x-ms-summary": "Version"
+        }
+      }
+    },
+    "PageView": {
+      "type": "object",
+      "required": ["number", "page_count", "left", "bottom", "width", "height", "rotation", "image"],
+      "properties": {
+        "number": {
+          "type": "integer",
+          "description": "The number of the page, from 1.",
+          "x-ms-summary": "Page number"
+        },
+        "page_count": {
+          "type": "integer",
+          "description": "How many pages the file has.",
+          "x-ms-summary": "Number of pages"
+        },
+        "left": {
+          "type": "number",
+          "description": "The left edge of the shown part, in points.",
+          "x-ms-summary": "Left"
+        },
+        "bottom": {
+          "type": "number",
+          "description": "The bottom edge of the shown part, in points.",
+          "x-ms-summary": "Bottom"
+        },
+        "width": {
+          "type": "number",
+          "description": "The width of the page as shown, in points.",
+          "x-ms-summary": "Width"
+        },
+        "height": {
+          "type": "number",
+          "description": "The height of the page as shown, in points.",
+          "x-ms-summary": "Height"
+        },
+        "rotation": {
+          "type": "integer",
+          "description": "How far the page is turned clockwise, in degrees.",
+          "x-ms-summary": "Rotation"
+        },
+        "image": {
+          "type": "string",
+          "description": "The picture of the page, as text that starts with data:image/png;base64. An image control can show it.",
+          "x-ms-summary": "Image"
+        }
+      }
+    },
+    "Correction": {
+      "type": "object",
+      "required": ["invoice_version", "values"],
+      "additionalProperties": false,
+      "properties": {
+        "invoice_version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The version of the invoice that the person saw.",
+          "x-ms-summary": "Version of the invoice"
+        },
+        "values": { "$ref": "#/definitions/CorrectedValues" }
+      }
+    },
+    "CorrectedValues": {
+      "type": "object",
+      "required": [
+        "supplier",
+        "invoice_number",
+        "order_number",
+        "date",
+        "currency",
+        "lines",
+        "tax",
+        "total"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "supplier": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The name of the supplier. Send an empty text when the invoice does not show it.",
+          "x-ms-summary": "Supplier"
+        },
+        "invoice_number": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The number of the invoice. Send an empty text when the invoice does not show it.",
+          "x-ms-summary": "Invoice number"
+        },
+        "order_number": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The number of the purchase order. Send an empty text when the invoice does not show it.",
+          "x-ms-summary": "Order number"
+        },
+        "date": {
+          "type": "string",
+          "description": "The date of issue, such as 2026-03-14 and not before 2000-01-01. Send an empty text when the invoice does not show it.",
+          "x-ms-summary": "Date"
+        },
+        "currency": {
+          "type": "string",
+          "description": "The currency in three capital letters, such as GBP. Send an empty text when the invoice does not show it.",
+          "x-ms-summary": "Currency"
+        },
+        "lines": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": { "$ref": "#/definitions/CorrectedLine" },
+          "description": "The lines of the invoice.",
+          "x-ms-summary": "Lines"
+        },
+        "tax": {
+          "type": "string",
+          "description": "The tax, as text such as 1250.50. Send an empty text when the invoice does not show it.",
+          "x-ms-summary": "Tax"
+        },
+        "total": {
+          "type": "string",
+          "description": "The total with tax, as text such as 1250.50. Send an empty text when the invoice does not show it.",
+          "x-ms-summary": "Total"
+        }
+      }
+    },
+    "CorrectedLine": {
+      "type": "object",
+      "required": ["description", "quantity", "unit_price", "amount"],
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "What the line is for. Send an empty text when the invoice does not show it.",
+          "x-ms-summary": "Description"
+        },
+        "quantity": {
+          "type": "string",
+          "description": "How many, as text such as 2.5. Send an empty text when the invoice does not show it.",
+          "x-ms-summary": "Quantity"
+        },
+        "unit_price": {
+          "type": "string",
+          "description": "The price of one, as text such as 4.50. Send an empty text when the invoice does not show it.",
+          "x-ms-summary": "Unit price"
+        },
+        "amount": {
+          "type": "string",
+          "description": "The sum of the line, as text such as 11.25. Send an empty text when the invoice does not show it.",
+          "x-ms-summary": "Amount"
+        }
+      }
+    },
+    "Approval": {
+      "type": "object",
+      "required": [
+        "invoice_version",
+        "purchase_order_version",
+        "supplier_version",
+        "rules_version",
+        "accepted_reasons"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "invoice_version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The version of the invoice that the person saw.",
+          "x-ms-summary": "Version of the invoice"
+        },
+        "purchase_order_version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The version of the purchase order that the person saw.",
+          "x-ms-summary": "Version of the purchase order"
+        },
+        "supplier_version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The version of the supplier that the person saw.",
+          "x-ms-summary": "Version of the supplier"
+        },
+        "rules_version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The version of the rules that the person saw.",
+          "x-ms-summary": "Version of the rules"
+        },
+        "accepted_reasons": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/definitions/Reason" },
+          "description": "Exactly the reasons that the person saw.",
+          "x-ms-summary": "Accepted reasons"
+        }
+      }
+    },
+    "Rejection": {
+      "type": "object",
+      "required": ["invoice_version", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "invoice_version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The version of the invoice that the person saw.",
+          "x-ms-summary": "Version of the invoice"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]+$",
+          "description": "Why the invoice is rejected. No control character inside, such as a tab or a line break.",
+          "x-ms-summary": "Reason"
+        }
+      }
+    },
+    "Decision": {
+      "type": "object",
+      "required": ["id", "version", "state"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The id of the invoice.",
+          "x-ms-summary": "Invoice id"
+        },
+        "version": {
+          "type": "integer",
+          "description": "The version of the invoice after the decision.",
+          "x-ms-summary": "Version"
+        },
+        "state": {
+          "type": "string",
+          "enum": ["received", "read", "waiting_for_person", "approved", "rejected", "failed"],
+          "description": "The state of the invoice.",
+          "x-ms-summary": "State"
+        }
+      }
+    },
+    "Reason": {
+      "type": "string",
+      "enum": [
+        "credit_note",
+        "several_invoices",
+        "hidden_text",
+        "not_readable",
+        "payment_made",
+        "document_not_checked",
+        "reader_cannot_read",
+        "reader_did_not_answer",
+        "supplier_missing",
+        "invoice_number_missing",
+        "order_number_missing",
+        "date_missing",
+        "currency_missing",
+        "lines_missing",
+        "line_value_missing",
+        "tax_missing",
+        "total_missing",
+        "supplier_unsure",
+        "invoice_number_unsure",
+        "order_number_unsure",
+        "date_unsure",
+        "currency_unsure",
+        "line_value_unsure",
+        "tax_unsure",
+        "total_unsure",
+        "invoice_number_unclear",
+        "supplier_unknown",
+        "purchase_order_unknown",
+        "supplier_differs",
+        "currency_differs",
+        "possible_duplicate",
+        "same_number_rejected",
+        "bank_account_not_known",
+        "bank_account_differs",
+        "bank_account_changed",
+        "line_not_on_order",
+        "line_uncertain",
+        "price_differs",
+        "not_enough_left",
+        "amount_not_positive",
+        "line_sum_wrong",
+        "total_wrong",
+        "tax_too_high",
+        "total_too_large"
+      ]
+    },
+    "Problem": {
+      "type": "object",
+      "required": ["detail"],
+      "properties": {
+        "detail": {
+          "type": "string",
+          "description": "What is wrong.",
+          "x-ms-summary": "Detail"
+        }
+      }
+    },
+    "WrongFields": {
+      "type": "object",
+      "required": ["detail"],
+      "properties": {
+        "detail": {
+          "type": "array",
+          "description": "One entry for each problem.",
+          "x-ms-summary": "Detail",
+          "items": {
+            "type": "object",
+            "required": ["type", "loc", "msg"],
+            "properties": {
+              "type": {
+                "type": "string",
+                "description": "The kind of problem.",
+                "x-ms-summary": "Kind"
+              },
+              "loc": {
+                "type": "array",
+                "description": "The way to the field: names, and numbers for places in a list.",
+                "x-ms-summary": "Field",
+                "items": {}
+              },
+              "msg": {
+                "type": "string",
+                "description": "What is wrong with the field.",
+                "x-ms-summary": "Message"
+              },
+              "ctx": {
+                "type": "object",
+                "description": "More about the problem, such as the limit. Some kinds of problem do not have it.",
+                "x-ms-summary": "More"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "securityDefinitions": {
+    "signed_in_person": {
+      "type": "oauth2",
+      "flow": "accessCode",
+      "authorizationUrl": "https://login.microsoftonline.com/YOUR-TENANT-ID/oauth2/v2.0/authorize",
+      "tokenUrl": "https://login.microsoftonline.com/YOUR-TENANT-ID/oauth2/v2.0/token",
+      "scopes": {
+        "api://YOUR-CORE-APP-ID/access_as_user": "Use the core service as the signed-in person."
+      }
+    }
+  },
+  "security": [
+    {
+      "signed_in_person": ["api://YOUR-CORE-APP-ID/access_as_user"]
+    }
+  ]
+}
