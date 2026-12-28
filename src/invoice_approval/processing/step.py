@@ -1,0 +1,169 @@
+from typing import NamedTuple
+lazy from collections.abc import Callable
+lazy from uuid import UUID
+
+import psycopg
+from psycopg.rows import scalar_row
+from pydantic import TypeAdapter, ValidationError
+
+from invoice_approval.approval import NOTHING_READ
+from invoice_approval.database import transaction
+from invoice_approval.matching import match_invoice, save_values
+from invoice_approval.processing.turns import (
+    MOST_TRIES,
+    PAUSES,
+    Turn,
+    give_back,
+    put_off,
+    take_turn,
+)
+from invoice_approval.reading.document_check import DocumentCheck, check_document
+from invoice_approval.reading.reader import (
+    Companies,
+    InvoiceReading,
+    NextStep,
+    NotReadError,
+    words_in,
+)
+from invoice_approval.records import Text
+from invoice_approval.rules import DocumentFault, NotRead
+from invoice_approval.sources import save_sources, take_from
+lazy from invoice_approval.reading.reader import Reader
+
+CALLER = "processing"
+NOT_CHECKED = DocumentCheck(bank_accounts=None, document_faults=None)
+NEVER_READ = frozenset({DocumentFault.HIDDEN_TEXT, DocumentFault.NOT_READABLE})
+ACCOUNTS = TypeAdapter(tuple[Text, ...])
+
+
+class Outcome(NamedTuple):
+    invoice_id: UUID
+    about: str
+    is_put_off: bool = False
+    settings_are_wrong: bool = False
+
+
+class BrokenError(Exception):
+    pass
+
+
+def process_next(reader: Reader, own_names: tuple[str, ...]) -> Outcome | None:
+    with transaction(CALLER) as connection:
+        turn = take_turn(connection)
+    if turn is None:
+        return None
+    if turn.tries > MOST_TRIES:
+        return save(turn, NOT_CHECKED, NotRead.READER_DID_NOT_ANSWER)
+    try:
+        return without_details(lambda: check_read_and_match(turn, reader, own_names))
+    except BrokenError as error:
+        fault = f"It stopped with {error}."
+    except KeyboardInterrupt:
+        with transaction(CALLER) as connection:
+            give_back(connection, turn)
+        raise
+    return try_again(turn, NOT_CHECKED, fault)
+
+
+def without_details[Answer](work: Callable[[], Answer]) -> Answer:
+    try:
+        return work()
+    except psycopg.OperationalError:
+        raise
+    except Exception as error:
+        raise BrokenError(type(error).__name__) from error
+
+
+def check_read_and_match(
+    turn: Turn,
+    reader: Reader,
+    own_names: tuple[str, ...],
+) -> Outcome:
+    with transaction(CALLER) as connection:
+        pdf = read_pdf(connection, turn.invoice_id)
+        companies = Companies(own_names, read_supplier_names(connection))
+    check = check_document(pdf)
+    if NEVER_READ.intersection(check.document_faults or ()):
+        return save(turn, check, None)
+    try:
+        reading = reader.read(pdf, companies)
+    except NotReadError as error:
+        if error.why.next_step is NextStep.SEND_TO_PERSON:
+            return save(turn, check, NotRead.READER_CANNOT_READ)
+        outcome = try_again(turn, check, error.why.message)
+        is_wrong = error.why.next_step is NextStep.CORRECT_SETTINGS
+        return outcome._replace(settings_are_wrong=is_wrong)
+    return save(turn, check, reading)
+
+
+def try_again(turn: Turn, check: DocumentCheck, fault: str) -> Outcome:
+    if turn.tries >= MOST_TRIES:
+        outcome = save(turn, check, NotRead.READER_DID_NOT_ANSWER)
+        return outcome._replace(about=f"{fault} {outcome.about}")
+    pause = PAUSES[turn.tries - 1]
+    with transaction(CALLER) as connection:
+        put_off(connection, turn, pause)
+    return Outcome(
+        turn.invoice_id,
+        f"{fault} Try {turn.tries} of {MOST_TRIES}, the next one in {pause}",
+        is_put_off=True,
+    )
+
+
+def save(
+    turn: Turn,
+    check: DocumentCheck,
+    result: InvoiceReading | NotRead | None,
+) -> Outcome:
+    taken = take_from(result) if isinstance(result, InvoiceReading) else None
+    values = NOTHING_READ.model_copy(
+        update={
+            **({} if taken is None else dict(taken.values)),
+            "bank_accounts": usable(check.bank_accounts),
+            "document_faults": check.document_faults,
+            "not_read": result if isinstance(result, NotRead) else None,
+        },
+    )
+    with transaction(CALLER) as connection:
+        is_first = save_values(connection, turn.invoice_id, values)
+        if is_first and taken is not None:
+            save_sources(connection, turn.invoice_id, taken.sources)
+        matching = match_invoice(connection, turn.invoice_id)
+        state = read_state(connection, turn.invoice_id)
+    reasons = () if matching is None else matching.reasons
+    return Outcome(turn.invoice_id, ", ".join([state, *reasons]))
+
+
+def usable(accounts: tuple[str, ...] | None) -> tuple[str, ...] | None:
+    if accounts is None:
+        return None
+    try:
+        return ACCOUNTS.validate_python(accounts)
+    except ValidationError:
+        return None
+
+
+def read_pdf(connection: psycopg.Connection, invoice_id: UUID) -> bytes:
+    [pdf] = connection.cursor(row_factory=scalar_row).execute(
+        """
+        SELECT content FROM documents JOIN invoices ON documents.id = document_id
+        WHERE invoices.id = %s
+        """,
+        [invoice_id],
+    )
+    return pdf
+
+
+def read_supplier_names(connection: psycopg.Connection) -> tuple[str, ...]:
+    names = connection.cursor(row_factory=scalar_row).execute(
+        "SELECT name FROM suppliers ORDER BY id",
+    )
+    return tuple(name for name in names if words_in(name))
+
+
+def read_state(connection: psycopg.Connection, invoice_id: UUID) -> str:
+    [state] = connection.cursor(row_factory=scalar_row).execute(
+        "SELECT state::text FROM invoices WHERE id = %s",
+        [invoice_id],
+    )
+    return state
