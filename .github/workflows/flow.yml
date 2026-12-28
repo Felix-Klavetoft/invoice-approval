@@ -1,0 +1,53 @@
+name: flow
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flow-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}', github.event_name, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  flow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      INTEGRATION_CONTAINER: invoice-approval-flow-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.17
+      - name: let rootless Podman find the user's session
+        run: |
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+      - name: check the connectors' definitions
+        run: ./microsoft/check-connector.sh "$RUNNER_TEMP/flow/connector"
+      - name: check the files for Copilot Studio
+        run: ./microsoft/check-agent-files.sh "$RUNNER_TEMP/flow/agent"
+      - name: check the app's screens
+        run: ./microsoft/check-app-files.sh "$RUNNER_TEMP/flow/app"
+      - name: download the Logic Apps runtime
+        run: trials/logic-apps/install.sh "$RUNNER_TEMP/flow/runtime"
+      - name: download the .NET SDK and build the program that runs the formulas
+        run: integration/power-fx/install.sh "$RUNNER_TEMP/flow/power-fx"
+      - name: run the local workflow, the work connector and the app's formulas against the core
+        run: |
+          export LOGIC_APPS_RUNTIME="$RUNNER_TEMP/flow/runtime"
+          export POWER_FX_TOOLS="$RUNNER_TEMP/flow/power-fx"
+          uv run --locked pytest -p no:cacheprovider -v --basetemp "$RUNNER_TEMP/flow/tests" integration/test_flow.py integration/test_work_connector.py integration/test_power_app.py
+      - name: stop everything the run started
+        if: always()
+        run: |
+          pkill -KILL -f -- "$RUNNER_TEMP/flow/" || true
+          podman rm --force --volumes --ignore "$INTEGRATION_CONTAINER"
