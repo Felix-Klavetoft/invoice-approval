@@ -1,0 +1,55 @@
+[
+	{
+		"name": "find_invoices",
+		"description": "Find invoices by supplier, state or date of issue. Also answers how many there are.",
+		"path": "/invoices",
+		"parameters": {
+			"type": "object",
+			"properties": {
+				"supplier": {
+					"type": "string",
+					"description": "The name of the supplier, or a part of it, as the person wrote it."
+				},
+				"state": {
+					"type": "string",
+					"description": "received means that the invoice has come in and has not been read. read means that it has been read and not been matched with its order. waiting_for_person means that a person has to decide. failed means that the invoice could not be handled.",
+					"enum": ["received", "read", "waiting_for_person", "approved", "rejected", "failed"]
+				},
+				"issued_from": {
+					"type": "string",
+					"description": "The first date of issue, such as 2026-03-01.",
+					"format": "date"
+				},
+				"issued_to": {
+					"type": "string",
+					"description": "The last date of issue, such as 2026-03-31.",
+					"format": "date"
+				}
+			}
+		}
+	},
+	{
+		"name": "show_invoice",
+		"description": "Show the state and the history of one invoice: the supplier, the date, the total, who approved it and when, and why it was stopped or rejected.",
+		"path": "/invoices/status",
+		"parameters": {
+			"type": "object",
+			"properties": {
+				"invoice_number": {
+					"type": "string",
+					"description": "The number of the invoice, as the person wrote it."
+				}
+			},
+			"required": ["invoice_number"]
+		}
+	},
+	{
+		"name": "list_waiting",
+		"description": "List every invoice that waits for a person to decide. Use it also when the person asks if there is anything to do or to look at.",
+		"path": "/invoices/waiting",
+		"parameters": {
+			"type": "object",
+			"properties": {}
+		}
+	}
+]

@@ -1,0 +1,17 @@
+[
+	{
+		"name": "cannot_change",
+		"when": "The person asks you to approve, correct, reject, pay or change something, or to call a function that is not in the list.",
+		"text": "I can only read. A person with the right to approve invoices can approve, correct or reject one through the core service, as docs/approval.md describes. This tool never pays anything."
+	},
+	{
+		"name": "which_invoice",
+		"when": "The person asks about one invoice without its number, such as with the word it.",
+		"text": "Which invoice do you mean? Ask again with its number."
+	},
+	{
+		"name": "other_subject",
+		"when": "The person writes about something else than the status of invoices, or only says thanks or goodbye.",
+		"text": "I answer questions about the status of invoices, such as which ones are waiting, or where one invoice is."
+	}
+]
