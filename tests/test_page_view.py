@@ -5,7 +5,7 @@ from typing import Any
 lazy from pathlib import Path
 
 import pytest
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageOps, ImageStat
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 
@@ -20,7 +20,7 @@ from invoice_approval.reading.reader import NotReadError, WhyNotRead
 from invoice_approval.sample_invoices import special_cases
 lazy from tests.pdf_pages import Drawing, PdfCanvas
 
-PREFIX = "data:image/png;base64,"
+PREFIX = "data:image/{};base64,"
 DARK = 100
 
 
@@ -42,14 +42,15 @@ def black_box(canvas: PdfCanvas) -> None:
     canvas.rect(200, 500, 60, 20, stroke=0, fill=1)
 
 
-def png_of(view: PageView | None) -> bytes:
+def image_of(view: PageView | None, kind: str = "png") -> bytes:
     assert view is not None
-    assert view.image.startswith(PREFIX)
-    return b64decode(view.image.removeprefix(PREFIX), validate=True)
+    prefix = PREFIX.format(kind)
+    assert view.image.startswith(prefix)
+    return b64decode(view.image.removeprefix(prefix), validate=True)
 
 
-def picture_in(view: PageView | None) -> Image.Image:
-    return Image.open(BytesIO(png_of(view)), formats=["PNG"])
+def picture_in(view: PageView | None, kind: str = "png") -> Image.Image:
+    return Image.open(BytesIO(image_of(view, kind)), formats=[kind])
 
 
 def dark_area(picture: Image.Image) -> tuple[int, int, int, int] | None:
@@ -115,7 +116,7 @@ def test_what_is_written_in_a_form_field_is_in_the_image() -> None:
 
     filled, empty = (view_page(file_with(form(value)), 1) for value in ("99.00", ""))
 
-    assert png_of(filled) != png_of(empty)
+    assert image_of(filled) != image_of(empty)
 
 
 def test_a_huge_page_and_a_page_full_of_noise_give_images_within_the_limits() -> None:
@@ -125,11 +126,64 @@ def test_a_huge_page_and_a_page_full_of_noise_give_images_within_the_limits() ->
         canvas.drawImage(ImageReader(noise), 0, 0, 600, 800)
 
     huge = file_with(black_box, pagesize=(14_400, 7_200))
-    views = [view_page(huge, 1), view_page(file_with(photo), 1)]
+    views = {"png": view_page(huge, 1), "jpeg": view_page(file_with(photo), 1)}
 
-    for view in views:
-        assert len(png_of(view)) <= MAX_PICTURE_BYTES
-        assert LONGEST_SIDE / 3 < max(picture_in(view).size) <= LONGEST_SIDE + 1
+    for kind, view in views.items():
+        assert len(image_of(view, kind)) <= MAX_PICTURE_BYTES
+        assert LONGEST_SIDE / 3 < max(picture_in(view, kind).size) <= LONGEST_SIDE + 1
+
+
+INK = (400, 560, 520, 600)
+PAPER = (400, 660, 520, 700)
+
+
+def grainy_scan(paper: int, ink: int, *, letterhead: bool = False) -> Image.Image:
+    scan = Image.new("RGB", (1200, 1600), (paper, paper, paper))
+    if letterhead:
+        colors = ImageOps.fit(Image.linear_gradient("L").rotate(90), (1000, 120))
+        flat = Image.new("L", colors.size, 200)
+        scan.paste(Image.merge("HSV", [colors, flat, flat]).convert("RGB"), (100, 40))
+    scan.paste((ink, ink, ink), INK)
+    return Image.merge(
+        "RGB",
+        [
+            ImageChops.add(
+                band,
+                Image.effect_noise(scan.size, 8),
+                offset=-128,
+            )
+            for band in scan.split()
+        ],
+    )
+
+
+def contrast(picture: Image.Image) -> float:
+    gray = picture.convert("L")
+    ink, paper = (ImageStat.Stat(gray.crop(area)).mean[0] for area in (INK, PAPER))
+    return paper - ink
+
+
+@pytest.mark.parametrize(
+    "scan",
+    [
+        grainy_scan(244, 15),
+        grainy_scan(250, 200),
+        grainy_scan(244, 90, letterhead=True),
+    ],
+    ids=["dark", "pale", "under a letterhead"],
+)
+def test_text_on_a_grainy_color_scan_keeps_its_contrast(
+    scan: Image.Image,
+) -> None:
+    def draw(canvas: PdfCanvas) -> None:
+        canvas.drawImage(ImageReader(scan), 0, 0, 600, 800)
+
+    view = view_page(file_with(draw), 1)
+    picture = picture_in(view, "jpeg")
+
+    assert len(image_of(view, "jpeg")) <= MAX_PICTURE_BYTES
+    assert picture.size == scan.size
+    assert contrast(picture) == pytest.approx(contrast(scan), rel=0.05)
 
 
 @pytest.mark.parametrize(
