@@ -15,7 +15,7 @@ lazy from invoice_approval.reading.pdf_text import PdfDocument
 PIXELS_PER_POINT = 2
 LONGEST_SIDE = 1684
 MAX_PICTURE_BYTES = 1_000_000
-COLORS_OF_A_LARGE_PICTURE = 16
+JPEG_QUALITY = 85
 SHRINK_BY = 0.7
 
 
@@ -47,10 +47,10 @@ def _view(document: PdfDocument, number: int) -> PageView | None:
     left, bottom, *_ = page.get_bbox()
     width, height = page.get_size()
     scale = min(PIXELS_PER_POINT, LONGEST_SIDE / max(width, height))
-    png = next(
-        png
-        for png in _ever_smaller(picture_of(page, scale))
-        if len(png) <= MAX_PICTURE_BYTES
+    kind, picture = next(
+        (kind, picture)
+        for kind, picture in _ever_smaller(picture_of(page, scale))
+        if len(picture) <= MAX_PICTURE_BYTES
     )
     return PageView(
         number=number,
@@ -60,18 +60,18 @@ def _view(document: PdfDocument, number: int) -> PageView | None:
         width=round(width, 2),
         height=round(height, 2),
         rotation=page.get_rotation(),
-        image=f"data:image/png;base64,{b64encode(png).decode()}",
+        image=f"data:image/{kind};base64,{b64encode(picture).decode()}",
     )
 
 
-def _ever_smaller(picture: Image.Image) -> Iterator[bytes]:
-    yield _png_of(picture)
+def _ever_smaller(picture: Image.Image) -> Iterator[tuple[str, bytes]]:
+    yield "png", _saved(picture, "PNG")
     while True:
-        yield _png_of(picture.quantize(COLORS_OF_A_LARGE_PICTURE))
+        yield "jpeg", _saved(picture, "JPEG", quality=JPEG_QUALITY)
         picture = ImageOps.scale(picture, SHRINK_BY)
 
 
-def _png_of(picture: Image.Image) -> bytes:
+def _saved(picture: Image.Image, kind: str, **options: int) -> bytes:
     file = BytesIO()
-    picture.save(file, "PNG")
+    picture.save(file, kind, **options)
     return file.getvalue()

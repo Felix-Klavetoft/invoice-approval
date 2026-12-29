@@ -1335,7 +1335,7 @@
         },
         "image": {
           "type": "string",
-          "description": "The picture of the page, as text that starts with data:image/png;base64. An image control can show it.",
+          "description": "The picture of the page, as text that starts with data:image/png;base64, or data:image/jpeg;base64 when a PNG would be too large. An image control can show it.",
           "x-ms-summary": "Image"
         }
       }

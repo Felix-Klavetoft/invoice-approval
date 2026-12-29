@@ -44,7 +44,7 @@ Opening an invoice locks it, its order and its suppliers for a moment, in the sa
 | Field | What it holds |
 | --- | --- |
 | `number`, `page_count` | The number of this page, from 1, and how many pages the file has |
-| `image` | The page as a PNG, in the text `data:image/png;base64,...` |
+| `image` | The page as a PNG, in the text `data:image/png;base64,...`. A page that would be too large is a JPEG, in the text `data:image/jpeg;base64,...` |
 | `width`, `height` | The size of the page as the image shows it, in points of 1/72 inch |
 | `left`, `bottom` | The lower left corner of what the image shows, in the same points as the boxes. They are not 0 on every page, so always use them |
 | `rotation` | How many degrees clockwise the page is turned: 0, 90, 180 or 270 |
@@ -56,7 +56,7 @@ A box around a value has `left`, `bottom`, `right` and `top` in points, from the
 
 When `rotation` is another number, draw no box. The boxes do not turn with the page.
 
-The image has 2 pixels for each point, and fewer when the longest side would be more than 1684 pixels, which is the height of an A4 page. The PNG is at most 1,000,000 bytes, and the text around it is a third longer. On 2026-12-28 the largest of the 114 pages of the 100 sample invoices of seed 1 took 216,500 bytes. A larger image, such as a photo, is drawn with 16 colors, and then made smaller until it fits. `/file` always gives the original.
+The image has 2 pixels for each point, and fewer when the longest side would be more than 1684 pixels, which is the height of an A4 page. The image is at most 1,000,000 bytes, and the text around it is a third longer. On 2026-12-28 the largest of the 114 pages of the 100 sample invoices of seed 1 took 216,500 bytes. A page that would be larger as a PNG, such as a scan in color, is sent as a JPEG in full size, and then made smaller until it fits. `/file` always gives the original.
 
 | Status | When |
 | --- | --- |
