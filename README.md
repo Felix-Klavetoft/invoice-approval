@@ -6,7 +6,7 @@ Invoices come in by e-mail. An open model that you run yourself reads each one, 
 
 [![Two invoices in an e-mail are handed in and read. One goes through. A person corrects a price in the other and approves it. The status agent says what happened, and both are written to files.](docs/images/whole-way.gif)](docs/images/whole-way.mp4)
 
-This is a real run with the open model `Qwen3-4B-Instruct-2507`, also as [a video that you can pause](docs/images/whole-way.mp4). The wait while the model reads the two invoices is cut. The dot shows where the mouse is. [The report](docs/reports/whole-way-2026-12-28.md) has each command and what it printed.
+This is a real run with the open model `Qwen3-4B-Instruct-2507`, also as [a video that you can pause](docs/images/whole-way.mp4). The wait while the model reads the two invoices is cut. The arrow shows where the mouse is. [The report](docs/reports/whole-way-2026-12-29.md) has each command and what it printed.
 
 ## What to expect today
 
@@ -161,7 +161,7 @@ The tests of the app replace what belongs to Power Apps itself: moving between s
 
 **Run for real, with the open model:**
 
-- [The whole way](docs/reports/whole-way-2026-12-28.md) in the video, from an e-mail to two exported files and a status question.
+- [The whole way](docs/reports/whole-way-2026-12-29.md) in the video, from an e-mail to two exported files and a status question.
 - [The reading](docs/reports/reading-development-2026-12-28.md) of 200 sample invoices, and [the status questions](status_questions/results/2026-12-28.txt).
 
 **Run with a stand-in for the model, Azure or the sign-in:**

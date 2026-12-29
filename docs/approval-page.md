@@ -24,7 +24,7 @@ The page has no rules of its own. It calls [the API of the core service](approva
 
 ![An invoice that waits: the page of the file with a box around each value that was read, beside the reasons, the values and their confidence](images/approval-page.png)
 
-The picture is from the recording in the README. The red dot shows where the mouse was, and is not part of the page.
+The picture is from the same run as the video in the README. The mouse is at the invoice number, so its box is marked.
 
 ### Approve with two people
 
