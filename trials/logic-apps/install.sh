@@ -38,7 +38,10 @@ mkdir -p "$work"/{downloads,tools,node,app} "$bundle"
 
 download() {
   local file="$work/downloads/${1##*/}"
-  [ -f "$file" ] || curl --silent --show-error --fail --location --retry 3 --retry-all-errors --remove-on-error --max-time 600 --output "$file" "$1"
+  if ! echo "$2  $file" | shasum -a 256 -c --status - 2> /dev/null; then
+    rm -f "$file"
+    curl --silent --show-error --fail --location --retry 3 --retry-all-errors --remove-on-error --max-time 600 --output "$file" "$1"
+  fi
   echo "$2  $file" | shasum -a 256 -c -
 }
 tools_zip=Azure.Functions.Cli.$tools_platform.$tools_version.zip

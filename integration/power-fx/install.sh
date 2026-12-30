@@ -26,7 +26,8 @@ case "$(uname -sm)" in
 esac
 
 archive=$work/dotnet-sdk.tar.gz
-if [ ! -f "$archive" ]; then
+if ! echo "$sha512  $archive" | shasum --algorithm 512 --check --status 2> /dev/null; then
+	rm -f "$archive"
 	curl --fail --silent --show-error --location --retry 3 --retry-all-errors --remove-on-error \
 		--max-time 600 --output "$archive" \
 		"https://builds.dotnet.microsoft.com/dotnet/Sdk/$sdk/dotnet-sdk-$sdk-$platform.tar.gz"
