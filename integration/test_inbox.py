@@ -121,12 +121,15 @@ def test_a_run_stopped_between_saving_and_moving_can_be_run_again(
 
     with monkeypatch.context() as patch:
         patch.setattr(Path, "replace", stop)
-        with pytest.raises(KeyboardInterrupt):
+        with pytest.raises(SystemExit) as stopped:
             run(folder, port)
     saved = rows_in_history(admin)
     left = names_in(folder)
     run(folder, port)
 
+    printed = capsys.readouterr()
+    assert stopped.value.code == 130
+    assert printed.err == "Stopped. Run the same command again to go on.\n"
     assert left == ["done", "stopped.eml"]
     assert admin.execute(
         """
@@ -135,7 +138,7 @@ def test_a_run_stopped_between_saving_and_moving_can_be_run_again(
         """,
         [pdf("stopped")],
     ).fetchall() == [(1,)]
-    assert len(INVOICE.findall(capsys.readouterr().out)) == 1
+    assert len(INVOICE.findall(printed.out)) == 1
     assert rows_in_history(admin) == saved
     assert names_in(folder) == ["done"]
 
@@ -195,17 +198,24 @@ def test_a_file_that_is_refused_does_not_stop_the_others(
     ]
     for reason, part in zip(
         reasons,
-        ["not a complete e-mail", "already saved", "larger than", "at most 50 items"],
+        [
+            "not a complete e-mail",
+            "already saved",
+            "larger than",
+            "more than 50 attached files",
+        ],
         strict=True,
     ):
         assert part in reason
 
 
+@pytest.mark.parametrize("files", [1, 51])
 def test_an_email_stays_in_the_folder_when_the_service_does_not_answer(
+    files: int,
     folder: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    write_email(folder / "waiting.eml", "waiting")
+    write_email(folder / "waiting.eml", *(f"waiting-{n}" for n in range(files)))
 
     with socket.socket() as closed:
         closed.bind(("127.0.0.1", 0))
@@ -215,4 +225,7 @@ def test_an_email_stays_in_the_folder_when_the_service_does_not_answer(
 
     assert stop.value.code == 1
     assert names_in(folder) == ["waiting.eml"]
-    assert "waiting.eml: left in the folder." in capsys.readouterr().err
+    assert capsys.readouterr().err == (
+        "waiting.eml: left in the folder. No core service answers at"
+        f" 127.0.0.1:{port}. Start it, or name its port with --port.\n"
+    )

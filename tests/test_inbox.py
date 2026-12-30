@@ -1,6 +1,8 @@
 import itertools
 import json
+import os
 import re
+import sys
 from base64 import b64decode, b64encode
 from email import message_from_bytes, message_from_string
 from email.message import EmailMessage
@@ -142,7 +144,7 @@ def test_a_file_that_is_cut_off_is_not_accepted(
     path = tmp_path / "cut.eml"
     path.write_bytes(left.replace("\n", line_end).encode())
 
-    with pytest.raises(NotAcceptedError, match="not a complete e-mail"):
+    with pytest.raises(NotAcceptedError, match="Save the e-mail as a file once more"):
         read_email_file(path, "digest")
 
 
@@ -174,7 +176,7 @@ def test_a_file_that_is_not_a_complete_email_is_not_accepted(
     path = tmp_path / "broken.eml"
     path.write_bytes(content)
 
-    with pytest.raises(NotAcceptedError, match="not a complete e-mail"):
+    with pytest.raises(NotAcceptedError, match="Save the e-mail as a file once more"):
         read_email_file(path, "digest")
 
 
@@ -363,3 +365,46 @@ def test_a_delivery_key_that_cannot_be_sent_stops_the_program_at_the_start(
     assert "The setting DELIVERY_KEY has" in shown
     assert "secret" not in shown
     assert path.exists()
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows can refuse a path of more than 260 characters",
+)
+def test_a_long_file_name_is_printed_whole(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("DELIVERY_KEY", "secret" * 6)
+    start = "Invoice " * 27
+    for number in (1, 2):
+        path = tmp_path / f"{start}\N{ZERO WIDTH SPACE}({number}).eml"
+        path.write_bytes(b"")
+
+    main([str(tmp_path)])
+
+    first, second = capsys.readouterr().out.splitlines()
+    assert first.startswith(f"{start} (1).eml: not accepted.")
+    assert second.startswith(f"{start} (2).eml: not accepted.")
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux",
+    reason="macOS and Windows have no such file names",
+)
+def test_a_file_name_that_cannot_be_printed_does_not_stop_the_other_files(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("DELIVERY_KEY", "secret" * 6)
+    for name in (b"1 f\xf6r.eml", b"2.eml"):
+        (tmp_path / os.fsdecode(name)).write_bytes(b"")
+
+    main([str(tmp_path)])
+
+    first, second = capsys.readouterr().out.splitlines()
+    assert first.startswith("1 f r.eml: not accepted.")
+    assert second.startswith("2.eml: not accepted.")
+    assert [path.name for path in tmp_path.iterdir()] == ["not-accepted"]

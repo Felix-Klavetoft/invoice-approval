@@ -6,6 +6,10 @@ import psycopg
 DATABASE = "invoice_approval"
 ROLE = "core_service"
 CONNECT_SECONDS = 5
+NO_ANSWER = (
+    "The database does not answer. Start it, name its settings as in"
+    " uv run --env-file .env, and run the program again."
+)
 
 
 class WrongIsolationError(Exception):

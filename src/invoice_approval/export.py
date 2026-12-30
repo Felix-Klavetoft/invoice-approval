@@ -7,7 +7,9 @@ lazy from collections.abc import Sequence
 
 import psycopg
 
-from invoice_approval.database import transaction
+from invoice_approval.database import NO_ANSWER, transaction
+
+EXIT_CODE_WHEN_STOPPED = 130
 
 
 def main(arguments: Sequence[str] | None = None) -> None:
@@ -23,8 +25,13 @@ def main(arguments: Sequence[str] | None = None) -> None:
     try:
         while name := export_next(folder):
             sys.stdout.write(f"{name}: written\n")
-    except (OSError, psycopg.OperationalError) as error:
+    except psycopg.OperationalError as error:
+        sys.exit(f"{NO_ANSWER} {error}")
+    except OSError as error:
         sys.exit(f"The export stopped. Run it again. {error}")
+    except KeyboardInterrupt:
+        sys.stderr.write("Stopped. Run the same command again to go on.\n")
+        sys.exit(EXIT_CODE_WHEN_STOPPED)
 
 
 def export_next(folder: Path) -> str | None:
