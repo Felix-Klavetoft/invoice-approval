@@ -11,8 +11,12 @@ omar=0c0e5e1f-0000-4000-8000-00000000000b
 token=$(uv run python -m invoice_approval.local_issuer vera)
 
 load() {
+	local answer
 	while read -r row; do
-		curl --silent --show-error --fail --output /dev/null --noproxy 127.0.0.1 --oauth2-bearer "$token" --header "Content-Type: application/json" --data "$row" "$core/$1"
+		answer=$(curl --silent --show-error --fail-with-body --noproxy 127.0.0.1 --oauth2-bearer "$token" --header "Content-Type: application/json" --data "$row" "$core/$1") || {
+			echo "load-samples.sh: one of the $1 was not loaded. $answer" >&2
+			return 1
+		}
 	done
 }
 

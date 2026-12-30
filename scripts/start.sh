@@ -53,9 +53,9 @@ if [ ! -d samples ]; then
 	mv samples.unfinished samples
 fi
 [ -n "$(docker compose ps --status running --quiet database)" ] || database_started=yes
-docker compose up --detach --wait || fail "the database did not start"
+docker compose up --detach --wait || fail "the database did not start. If another program uses its port, write another port as PGPORT in .env, and run this again"
 start "The core service" "Uvicorn running" --env-file .env --env-file .env.delivery uvicorn --factory invoice_approval.core_service:start --host 127.0.0.1 --port 8000
-scripts/load-samples.sh samples || fail "the suppliers and orders could not be loaded. If the settings are newer than the database, remove the database with: docker compose down --volumes"
+scripts/load-samples.sh samples || fail "the suppliers and orders could not be loaded, and the line above says why. If the database is from other settings or other sample invoices, delete it and every invoice in it with: docker compose down --volumes"
 start "The simulated reader" "Uvicorn running" python -m simulated_foundry samples --port 8020 --mistake 0041.pdf LineItems.2.UnitPrice.Amount missing-value
 start "The approval page" "Uvicorn running" python -m invoice_approval.approval_page
 echo "Ready. The approval page is at http://127.0.0.1:8010"
