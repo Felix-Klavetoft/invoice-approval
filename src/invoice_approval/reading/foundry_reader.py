@@ -128,6 +128,12 @@ def _letters_inside(place: Place, segment: Segment) -> tuple[Letter, ...]:
     )
 
 
+def _share_a_middle(one: Place, other: Place) -> bool:
+    return one.page == other.page and (
+        _is_middle_inside(one, other) or _is_middle_inside(other, one)
+    )
+
+
 def _is_middle_inside(shape: Letter | Place, place: Place) -> bool:
     return (
         place.left <= (shape.left + shape.right) / 2 <= place.right
@@ -218,12 +224,12 @@ def _lower_where_unsure(
 
     def in_cell(line: LineItem, cell: str) -> Value[Any]:
         value: Value[Any] = getattr(line, cell)
-        if isinstance(value, Found):
-            for place, field in cells[cell]:
-                source = value.sources[0].place
-                if source.page == place.page and _is_middle_inside(source, place):
-                    return _lower_if_unsure(value, field)
-        return value
+        is_unsure = isinstance(value, Found) and any(
+            _is_unsure(field) and _share_a_middle(source.place, place)
+            for place, field in cells[cell]
+            for source in value.sources
+        )
+        return lower(value) if is_unsure else value
 
     return replace(
         reading,
@@ -239,5 +245,8 @@ def _lower_where_unsure(
 
 
 def _lower_if_unsure(value: Value[Any], field: AnsweredField) -> Value[Any]:
-    is_unsure = field.confidence is not None and field.confidence < LEAST_CONFIDENCE
-    return lower(value) if is_unsure else value
+    return lower(value) if _is_unsure(field) else value
+
+
+def _is_unsure(field: AnsweredField) -> bool:
+    return field.confidence is not None and field.confidence < LEAST_CONFIDENCE

@@ -177,11 +177,12 @@ def show(
     template: str,
     session: Session | None,
     status: int = HTTPStatus.OK,
+    place: str = "",
     **shown: object,
 ) -> HTMLResponse:
     text = templates.get_template(template).render(
         session=session,
-        notice=session.take_notice() if session else None,
+        notice=session.notices.pop(place, None) if session else None,
         words=words,
         header=HEADER,
         cells=CELLS,
@@ -191,16 +192,32 @@ def show(
 
 
 def message(
-    session: Session | None,
+    request: Request,
     status: int,
     text: str,
     invoice_id: str | None = None,
 ) -> HTMLResponse:
-    return show("message.html", session, status, text=text, invoice_id=invoice_id)
+    return show(
+        "message.html",
+        session_of(request),
+        status,
+        request.url.path,
+        text=text,
+        invoice_id=invoice_id,
+    )
 
 
 def go_to(path: str) -> RedirectResponse:
     return RedirectResponse(path, HTTPStatus.SEE_OTHER)
+
+
+def tell_at(path: str, visit: Visit, notice: str) -> RedirectResponse:
+    visit.session.notices[path] = notice
+    return go_to(path)
+
+
+def place_of(invoice_id: UUID) -> str:
+    return f"/invoices/{invoice_id}"
 
 
 @routes.get("/sign-in")
@@ -241,7 +258,13 @@ def post_sign_out(request: Request, _form: OwnForm, desk: TheDesk) -> Response:
 async def get_waiting(visit: TheVisit) -> Response:
     waiting = read(Waiting, await visit.get("/invoices/waiting"))
     now = datetime.now(UTC)
-    return show("waiting.html", visit.session, invoices=waiting.root, now=now)
+    return show(
+        "waiting.html",
+        visit.session,
+        place="/",
+        invoices=waiting.root,
+        now=now,
+    )
 
 
 @routes.get("/not-accepted")
@@ -280,6 +303,7 @@ async def invoice_page(
         "invoice.html",
         visit.session,
         refusal.status if refusal else HTTPStatus.OK,
+        place_of(invoice_id),
         problem=why_refused(refusal) if refusal else None,
         invoice=invoice,
         values=values,
@@ -307,7 +331,7 @@ async def get_correction(
 ) -> Response:
     invoice = await visit.invoice(invoice_id)
     if invoice.review is None:
-        return go_to(f"/invoices/{invoice_id}")
+        return go_to(place_of(invoice_id))
     return await correction_page(visit, invoice, Draft.of_invoice(invoice), page)
 
 
@@ -372,11 +396,9 @@ async def save_correction(visit: Visit, invoice_id: UUID, draft: Draft) -> Respo
     decided = await visit.decide(f"{invoice_id}/corrections", draft.to_send())
     is_approved = decided.state == "approved"
     saved = CORRECTED_AND_APPROVED if is_approved else CORRECTED_AND_WAITS
-    visit.session.notice = saved
     if await visit.sees(invoice_id):
-        return go_to(f"/invoices/{invoice_id}")
-    visit.session.notice = f"{saved} {NO_LONGER_YOURS}"
-    return go_to("/")
+        return tell_at(place_of(invoice_id), visit, saved)
+    return tell_at("/", visit, f"{saved} {NO_LONGER_YOURS}")
 
 
 @routes.post("/invoices/{invoice_id}/approve")
@@ -391,8 +413,8 @@ async def post_approval(invoice_id: UUID, form: OwnForm, visit: TheVisit) -> Res
     except RefusedError as error:
         return await invoice_page(visit, invoice_id, refusal=error)
     is_approved = decided.state == "approved"
-    visit.session.notice = APPROVED if is_approved else ONE_MORE_PERSON
-    return go_to(f"/invoices/{invoice_id}")
+    notice = APPROVED if is_approved else ONE_MORE_PERSON
+    return tell_at(place_of(invoice_id), visit, notice)
 
 
 @routes.post("/invoices/{invoice_id}/reject")
@@ -407,8 +429,7 @@ async def post_rejection(invoice_id: UUID, form: OwnForm, visit: TheVisit) -> Re
         if error.problems:
             error = RefusedError(error.status, WRITE_WHY, ())
         return await invoice_page(visit, invoice_id, refusal=error)
-    visit.session.notice = REJECTED
-    return go_to(f"/invoices/{invoice_id}")
+    return tell_at(place_of(invoice_id), visit, REJECTED)
 
 
 async def nobody_signed_in(request: Request, _error: NobodySignedInError) -> Response:
@@ -424,12 +445,12 @@ async def sign_in_ended(request: Request, _error: SignInEndedError) -> Response:
 
 
 async def refused(request: Request, error: RefusedError) -> Response:
-    return message(session_of(request), error.status, words.spelled_out(error.detail))
+    return message(request, error.status, words.spelled_out(error.detail))
 
 
 async def no_answer(request: Request, error: NoAnswerError) -> Response:
     return message(
-        session_of(request),
+        request,
         HTTPStatus.SERVICE_UNAVAILABLE,
         str(error),
         request.path_params.get("invoice_id"),
@@ -437,18 +458,18 @@ async def no_answer(request: Request, error: NoAnswerError) -> Response:
 
 
 async def not_from_this_page(request: Request, _error: Exception) -> Response:
-    return message(session_of(request), HTTPStatus.FORBIDDEN, NOT_FROM_THIS_PAGE)
+    return message(request, HTTPStatus.FORBIDDEN, NOT_FROM_THIS_PAGE)
 
 
 async def no_such_page(request: Request, _error: Exception) -> Response:
-    return message(session_of(request), HTTPStatus.NOT_FOUND, "There is no such page.")
+    return message(request, HTTPStatus.NOT_FOUND, "There is no such page.")
 
 
 async def not_possible(request: Request, error: HTTPException) -> Response:
     if error.status_code == HTTPStatus.NOT_FOUND:
         return await no_such_page(request, error)
     text = f"This is not possible here: {HTTPStatus(error.status_code).phrase}."
-    return message(session_of(request), error.status_code, text)
+    return message(request, error.status_code, text)
 
 
 def create_page(core: Core, sign_in: SignIn, port: int) -> FastAPI:

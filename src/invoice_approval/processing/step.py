@@ -54,15 +54,20 @@ def process_next(reader: Reader, own_names: tuple[str, ...]) -> Outcome | None:
         return None
     if turn.tries > MOST_TRIES:
         return save(turn, NOT_CHECKED, NotRead.READER_DID_NOT_ANSWER)
+    check = NOT_CHECKED
     try:
-        return without_details(lambda: check_read_and_match(turn, reader, own_names))
+        pdf, companies = without_details(lambda: load(turn, own_names))
+        check = without_details(lambda: check_document(pdf))
+        return without_details(
+            lambda: read_and_match(turn, check, reader, pdf, companies),
+        )
     except BrokenError as error:
         fault = f"It stopped with {error}."
     except KeyboardInterrupt:
         with transaction(CALLER) as connection:
             give_back(connection, turn)
         raise
-    return try_again(turn, NOT_CHECKED, fault)
+    return try_again(turn, check, fault)
 
 
 def without_details[Answer](work: Callable[[], Answer]) -> Answer:
@@ -74,15 +79,19 @@ def without_details[Answer](work: Callable[[], Answer]) -> Answer:
         raise BrokenError(type(error).__name__) from error
 
 
-def check_read_and_match(
-    turn: Turn,
-    reader: Reader,
-    own_names: tuple[str, ...],
-) -> Outcome:
+def load(turn: Turn, own_names: tuple[str, ...]) -> tuple[bytes, Companies]:
     with transaction(CALLER) as connection:
         pdf = read_pdf(connection, turn.invoice_id)
-        companies = Companies(own_names, read_supplier_names(connection))
-    check = check_document(pdf)
+        return pdf, Companies(own_names, read_supplier_names(connection))
+
+
+def read_and_match(
+    turn: Turn,
+    check: DocumentCheck,
+    reader: Reader,
+    pdf: bytes,
+    companies: Companies,
+) -> Outcome:
     if NEVER_READ.intersection(check.document_faults or ()):
         return save(turn, check, None)
     try:

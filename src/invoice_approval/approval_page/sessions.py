@@ -15,11 +15,7 @@ class Session:
         repr=False,
     )
     ends_at: float = field(default_factory=lambda: time.monotonic() + SESSION_SECONDS)
-    notice: str | None = None
-
-    def take_notice(self) -> str | None:
-        notice, self.notice = self.notice, None
-        return notice
+    notices: dict[str, str] = field(default_factory=dict[str, str])
 
 
 class Sessions:

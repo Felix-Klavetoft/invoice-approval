@@ -32,7 +32,7 @@ from invoice_approval.reading.settings import SettingsError
 from invoice_approval.sample_invoices.__main__ import main as write_samples
 from invoice_approval.sample_invoices.answers import InvoiceAnswers, SampleAnswers
 from invoice_approval.sample_invoices.model import BUYER
-from simulated_foundry.contents import read_folder
+from simulated_foundry.contents import digest, read_folder
 from simulated_foundry.mistakes import Mistake, MistakeKind
 from simulated_foundry.service import KEY, Behavior, make_service
 from tests.foundry_stand_in import (
@@ -45,6 +45,7 @@ from tests.foundry_stand_in import (
     serve,
     write_certificate,
 )
+lazy from invoice_approval.reading.page import Segment
 
 ANSWERS = TypeAdapter(SampleAnswers)
 AT_ONCE = Behavior(running_polls=0)
@@ -256,6 +257,59 @@ def test_a_low_number_from_the_service_lowers_the_level_and_keeps_the_value(
     assert {before[name] for name in ("supplier", "0.amount")} == {"high"}
     assert {after[name] for name in ("supplier", "0.amount")} == {"medium"}
     assert (before["date"], after["date"]) == ("medium", "low")
+
+
+def boxes_around(segment: Segment, texts: Sequence[str], height: float) -> str:
+    boxes: list[str] = []
+    start = 0
+    for text in texts:
+        start = segment.text.index(text, start)
+        place = segment.source(start, start + len(text)).place
+        left, right = place.left / POINTS_PER_INCH, place.right / POINTS_PER_INCH
+        top, bottom = (
+            height - points / POINTS_PER_INCH for points in (place.top, place.bottom)
+        )
+        corners = [(left, top), (right, top), (right, bottom), (left, bottom)]
+        numbers = ",".join(f"{x:.4f},{y:.4f}" for x, y in corners)
+        boxes.append(f"D({place.page},{numbers})")
+        start += len(text)
+    return ";".join(boxes)
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        ["Extension cable, 3 m"],
+        ["Extension cable,", "3 m"],
+        ["Extension", "cable,", "3", "m"],
+    ],
+)
+def test_a_low_number_counts_however_the_service_splits_the_place(
+    samples: Path,
+    texts: list[str],
+) -> None:
+    pdf = (samples / "invoices" / FILE).read_bytes()
+    [segment] = [
+        segment
+        for segment in lay_out(read_letters(pdf)).segments
+        if segment.text == "Extension cable, 3 m"
+    ]
+    contents = read_folder(samples, ())
+    content: dict[str, Any] = contents[digest(pdf)]
+    [field] = [
+        item["valueObject"]["Description"]
+        for item in content["fields"]["LineItems"]["valueArray"]
+        if item["valueObject"]["Description"]["valueString"] == segment.text
+    ]
+    usual = levels_in(read(samples))
+    source = boxes_around(segment, texts, content["pages"][0]["height"])
+    field |= {"source": source, "confidence": 0.2}
+
+    with serve(make_service(contents, AT_ONCE)) as url:
+        reading = connect(url).read(pdf, companies_in(samples))
+
+    changed = levels_in(reading).items() - usual.items()
+    assert changed == {("1.description", "low")}
 
 
 def test_a_slow_and_busy_service_is_waited_for(samples: Path) -> None:

@@ -354,6 +354,41 @@ def test_a_correction_sends_the_whole_set_without_removed_and_empty_lines(
     assert "Your correction is saved." not in vera.get(INVOICE).text
 
 
+def test_the_word_about_a_decision_is_shown_only_with_its_own_invoice(
+    core: FakeCore,
+    vera: TestClient,
+) -> None:
+    other = "/invoices/5f8c7b0e-3f4b-4c8e-9a53-0a4e0d9c1b77"
+    core.answers[other] = (200, an_invoice(id=other.rpartition("/")[2]))
+    core.answers[f"{other}/pages/1"] = (200, a_page())
+    core.answers[f"{INVOICE}/rejections"] = (200, {"state": "rejected"})
+    form = form_of(vera.get(INVOICE).text, f"{INVOICE}/reject")
+
+    answer = vera.post(
+        f"{INVOICE}/reject",
+        data={**form, "reason": "Cancelled"},
+        follow_redirects=False,
+    )
+    in_other_tabs = [vera.get(path).text for path in (other, "/")]
+
+    assert not any("The invoice is rejected." in page for page in in_other_tabs)
+    assert "The invoice is rejected." in vera.get(answer.headers["Location"]).text
+
+
+def test_a_saved_decision_is_told_also_when_its_invoice_cannot_be_shown(
+    core: FakeCore,
+    vera: TestClient,
+) -> None:
+    core.answers[f"{INVOICE}/rejections"] = (200, {"state": "rejected"})
+    form = form_of(vera.get(INVOICE).text, f"{INVOICE}/reject")
+    core.answers[INVOICE] = (200, httpx2.ConnectError("gone"))
+
+    page = vera.post(f"{INVOICE}/reject", data={**form, "reason": "Cancelled"})
+
+    assert page.status_code == 503
+    assert "The invoice is rejected." in page.text
+
+
 def with_proposals(**proposed: str) -> Json:
     invoice = an_invoice()
     for name, text in proposed.items():

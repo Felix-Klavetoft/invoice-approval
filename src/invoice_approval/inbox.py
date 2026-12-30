@@ -15,11 +15,14 @@ from http import HTTPStatus
 from http.client import HTTPConnection, HTTPException
 from itertools import count, islice
 from pathlib import Path
+from secrets import token_hex
 from typing import NamedTuple, Self, cast, override
 lazy from collections.abc import Callable, Iterator, Sequence
 lazy from email.headerregistry import BaseHeader
 lazy from email.message import MIMEPart
 lazy from email.policy import Policy as AnyPolicy
+
+from pydantic import ValidationError
 
 from invoice_approval.emails import (
     MAX_ATTACHMENTS,
@@ -150,22 +153,34 @@ def take_in(path: Path, port: int, key: str) -> bool:
 
 
 def hand_in_and_move(path: Path, port: int, key: str) -> list[str]:
-    with path.open("rb") as file:
-        digest = file_digest(file, "sha256").hexdigest()
-    kept_name = f"{path.stem[:50]}-{digest[:16]}"
+    digest = digest_of(path)
+    name = printable(path.name)
+    reason = None
     try:
         saved = hand_in(read_email_file(path, digest), port, key)
+        lines = [f"{name}: handed in\n", *lines_about(saved)]
     except NotAcceptedError as refusal:
-        folder = path.parent / NOT_ACCEPTED
-        folder.mkdir(exist_ok=True)
-        reason = folder / f"{kept_name}.txt"
-        reason.write_text(f"{refusal}\n", encoding="utf-8")
-        path.replace(folder / f"{kept_name}.eml")
-        return [f"{printable(path.name)}: not accepted. {refusal}\n"]
-    folder = path.parent / DONE
+        reason = f"{refusal}\n"
+        lines = [f"{name}: not accepted. {reason}"]
+    own = path.rename(path.with_name(f"{path.stem[:50]}-{token_hex(8)}.eml"))
+    if digest_of(own) != digest:
+        left = (
+            f"  Another file has taken its name. That file is left as"
+            f" {printable(own.name)}. Run the program again to hand it in.\n"
+        )
+        return [*lines, left]
+    kept_name = f"{path.stem[:50]}-{digest[:16]}"
+    folder = path.parent / (DONE if reason is None else NOT_ACCEPTED)
     folder.mkdir(exist_ok=True)
-    path.replace(folder / f"{kept_name}.eml")
-    return [f"{printable(path.name)}: handed in\n", *lines_about(saved)]
+    if reason is not None:
+        (folder / f"{kept_name}.txt").write_text(reason, encoding="utf-8")
+    own.replace(folder / f"{kept_name}.eml")
+    return lines
+
+
+def digest_of(path: Path) -> str:
+    with path.open("rb") as file:
+        return file_digest(file, "sha256").hexdigest()
 
 
 def read_email_file(path: Path, digest: str) -> dict[str, object]:
@@ -341,7 +356,14 @@ def hand_in(email: dict[str, object], port: int, key: str) -> SavedEmail:
         raise NotAcceptedError(TOO_MANY_FILES if too_many else message)
     if answer.status != HTTPStatus.ACCEPTED:
         raise NoAnswerError(message)
-    return SavedEmail.model_validate_json(text)
+    try:
+        return SavedEmail.model_validate_json(text)
+    except ValidationError:
+        message = (
+            f"The answer at 127.0.0.1:{port} does not say what was saved. Look at the"
+            " port, and run the program again."
+        )
+        raise NoAnswerError(message) from None
 
 
 def lines_about(saved: SavedEmail) -> Iterator[str]:

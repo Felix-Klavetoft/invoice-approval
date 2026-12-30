@@ -7,13 +7,18 @@ from base64 import b64decode, b64encode
 from email import message_from_bytes, message_from_string
 from email.message import EmailMessage
 from email.policy import default
+from uuid import uuid4
 lazy from collections.abc import Callable
 lazy from pathlib import Path
 
 import pytest
+from starlette.requests import Request
+from starlette.responses import Response
+lazy from starlette.types import Receive, Scope, Send
 
 from invoice_approval.inbox import main, read_email, read_email_file
 from invoice_approval.records import NotAcceptedError
+from tests.foundry_stand_in import serve
 
 PDF = b"%PDF-1.7 invoice"
 IN_THE_TEXT = f"""\
@@ -343,6 +348,98 @@ def test_a_long_list_of_receivers_does_not_stop_an_email() -> None:
     content = f"To: {receivers}\n{IN_THE_TEXT}".encode()
 
     assert files_in(content) == [("invoice.pdf", PDF)]
+
+
+class CoreStandIn:
+    def __init__(self) -> None:
+        self.taken: list[str] = []
+        self.meanwhile: Callable[[], object] = lambda: None
+        self.empty_answers = 0
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        email = await Request(scope, receive).json()
+        self.taken += [file["file_name"] for file in email["attachments"]]
+        self.meanwhile()
+        saved: dict[str, object] = {
+            "id": str(uuid4()),
+            "message_id": email["message_id"],
+            "sender": email["sender"],
+            "subject": email["subject"],
+            "received_at": "2026-12-30T12:00:00Z",
+            "attachments": [],
+        }
+        is_empty = self.empty_answers > 0
+        self.empty_answers -= 1
+        answer = Response(b"" if is_empty else json.dumps(saved), 202)
+        await answer(scope, receive, send)
+
+
+def run_against(core: CoreStandIn, folder: Path) -> None:
+    with serve(core) as url:
+        main([str(folder), "--port", url.rpartition(":")[2]])
+
+
+def write_one(path: Path, file: str) -> None:
+    path.write_bytes(email_with((file, PDF)).as_bytes())
+
+
+def files_under(folder: Path) -> list[str]:
+    return [
+        name
+        for path in sorted(folder.glob("*.eml"))
+        for name, _ in files_in(path.read_bytes())
+    ]
+
+
+@pytest.mark.parametrize("way", ["writes in it", "replaces it"])
+def test_an_email_that_takes_the_name_of_the_one_handed_in_is_handed_in_too(
+    way: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DELIVERY_KEY", "secret" * 6)
+    path = tmp_path / "new.eml"
+    write_one(path, "first.pdf")
+    core = CoreStandIn()
+
+    def save_another() -> None:
+        core.meanwhile = lambda: None
+        write_one(tmp_path / "saving", "second.pdf")
+        if way == "writes in it":
+            path.write_bytes((tmp_path / "saving").read_bytes())
+        else:
+            (tmp_path / "saving").replace(path)
+
+    core.meanwhile = save_another
+
+    run_against(core, tmp_path)
+    left = files_under(tmp_path)
+    run_against(core, tmp_path)
+
+    assert left == ["second.pdf"]
+    assert core.taken == ["first.pdf", "second.pdf"]
+    assert files_under(tmp_path) == []
+    assert files_under(tmp_path / "done") == ["second.pdf"]
+
+
+def test_an_answer_that_cannot_be_read_does_not_stop_the_other_files(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("DELIVERY_KEY", "secret" * 6)
+    write_one(tmp_path / "1.eml", "first.pdf")
+    write_one(tmp_path / "2.eml", "second.pdf")
+    core = CoreStandIn()
+    core.empty_answers = 1
+
+    with pytest.raises(SystemExit) as stop:
+        run_against(core, tmp_path)
+
+    assert stop.value.code == 1
+    assert core.taken == ["first.pdf", "second.pdf"]
+    assert files_under(tmp_path) == ["first.pdf"]
+    assert capsys.readouterr().err.startswith("1.eml: left in the folder.")
 
 
 @pytest.mark.parametrize("character", ["\N{EURO SIGN}", "\n", "å"])

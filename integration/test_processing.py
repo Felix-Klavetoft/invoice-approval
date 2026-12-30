@@ -602,6 +602,10 @@ def test_a_perfect_answer_lets_no_file_through_that_the_check_stops(
     assert perfect.is_asked == is_read
 
 
+def fail(*_arguments: object) -> None:
+    raise ValueError
+
+
 def stop(*_arguments: object, **_named: object) -> None:
     raise StoppedError
 
@@ -809,6 +813,35 @@ def test_an_invoice_whose_runs_all_died_goes_to_a_person(
         "document_not_checked",
         "bank_account_not_known",
     }
+
+
+@pytest.mark.parametrize("broken", ["reader", "saving"])
+def test_a_fault_in_the_program_keeps_what_the_check_found(
+    broken: str,
+    delivery: TestClient,
+    vera: TestClient,
+    admin: psycopg.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    load_orders((SUPPLIER,), ())
+    sheet = Sheet()
+    invoice = an_invoice(61096 if broken == "reader" else 61097)
+    classic.draw(sheet, invoice, classic.Document.CREDIT_NOTE)
+    file = ("credit-note.pdf", sheet.finish())
+    [invoice_id] = invoice_ids(delivery.post("/emails", json=email(file)))[0]
+    reader: Reader = PerfectReader(invoice)
+    if broken == "reader":
+        reader = FailingReader(OSError(28, "No space left on device"))
+    else:
+        monkeypatch.setattr(step, "take_from", fail)
+
+    for _ in range(MOST_TRIES):
+        assert process_next(reader, OWN_NAMES) is not None
+        end_every_turn(admin)
+
+    reasons = reasons_of(vera, invoice_id)
+    assert reasons >= {"credit_note", "reader_did_not_answer"}
+    assert "document_not_checked" not in reasons
 
 
 def test_an_answer_that_cannot_be_used_goes_to_a_person_at_once(

@@ -69,7 +69,7 @@ An invoice stays in the state `received` while a reader is down, full or slow. I
 | The reader does not answer, is full or is too slow | Puts the invoice off and takes the next one |
 | The reader cannot read the file, or its answer does not follow the format | Sends the invoice to a person with the reason `reader_cannot_read` |
 | The key is refused, or another setting of the reader is wrong | Puts the invoice off and stops with exit code 1, so that the rest of the queue uses no tries |
-| The program itself fails on an invoice | Prints the kind of error without its text, and puts the invoice off |
+| The program itself fails on an invoice | Prints the kind of error without its text, and puts the invoice off. What [the check of the file](document-check.md) had found is kept for the person who gets the invoice after the fifth try |
 | The program is killed | The try counts. After five, the next run sends the invoice to a person without reading it |
 | The database does not answer | Stops with exit code 1. With `--keep-going` it tries again after five seconds |
 
