@@ -7,7 +7,7 @@ lazy from collections.abc import Sequence
 
 import psycopg
 
-from invoice_approval.database import transaction
+from invoice_approval.database import NO_ANSWER, transaction
 from invoice_approval.processing.step import CALLER, process_next
 from invoice_approval.processing.turns import count_left
 from invoice_approval.reading.reader import Companies, CompaniesError
@@ -53,7 +53,7 @@ def main(arguments: Sequence[str] | None = None) -> None:
             has_put_off = process_all(reader, own_names)
             say_what_is_left(has_put_off=has_put_off)
     except psycopg.OperationalError as error:
-        sys.exit(f"The database does not answer. Run the program again. {error}")
+        sys.exit(f"{NO_ANSWER} {error}")
     except KeyboardInterrupt:
         sys.stderr.write("Stopped.\n")
         sys.exit(EXIT_CODE_WHEN_STOPPED)

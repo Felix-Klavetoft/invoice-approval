@@ -115,7 +115,11 @@ def test_the_same_email_again_changes_nothing_and_gets_the_same_answer(
     assert [first.status_code, again.status_code] == [202, 202]
     assert again.json() == first.json()
     assert other.status_code == 409
-    assert "is already saved with another" in other.json()["detail"]
+    assert other.json()["detail"] == (
+        f"The e-mail {sent['message_id']} is already saved with another sender, subject"
+        " or attachment. Nothing new is saved. To hand in an e-mail that is attached to"
+        " it, save that e-mail as a file of its own."
+    )
     assert rows_in_history(admin) == before
 
 

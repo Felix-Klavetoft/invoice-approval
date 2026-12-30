@@ -26,9 +26,12 @@ class Refusal(StrEnum):
     NOT_A_PDF = "The file is not a PDF."
 
 
+def printable(text: str) -> str:
+    return "".join(mark if mark.isprintable() else " " for mark in text)
+
+
 def shown(text: str) -> str:
-    start = text[:MAX_SHOWN_CHARACTERS]
-    return "".join(mark if mark.isprintable() else " " for mark in start)
+    return printable(text[:MAX_SHOWN_CHARACTERS])
 
 
 type Identifier = Annotated[str, StringConstraints(pattern=IDENTIFIER)]
@@ -127,7 +130,8 @@ def save_email(connection: psycopg.Connection, email: Email) -> SavedEmail:
     if saved is None:
         message = (
             f"The e-mail {email.message_id} is already saved with another sender,"
-            " subject or attachment."
+            " subject or attachment. Nothing new is saved. To hand in an e-mail that is"
+            " attached to it, save that e-mail as a file of its own."
         )
         raise NotAcceptedError(message)
     return saved

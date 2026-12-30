@@ -111,6 +111,22 @@ def test_a_file_without_a_private_key_gives_a_plain_message(
     assert "does not hold an RSA private key" in capsys.readouterr().err
 
 
+def test_a_folder_that_is_missing_ends_the_program_before_any_question(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("READING_GATEWAY_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("READING_GATEWAY_KEY", KEY)
+    folder = tmp_path / "missing"
+
+    with pytest.raises(SystemExit) as stopped:
+        main([str(folder / "report.txt"), "--gateway", "none"])
+
+    assert stopped.value.code == 2
+    assert f"{folder} is not a folder" in capsys.readouterr().err
+
+
 def test_the_report_counts_each_set_apart_and_lists_only_the_wrong_answers() -> None:
     leak = judge(answered(f"{LINE} And 655.30."))
     no_answer = judge(answered(NOT_UNDERSTOOD, is_understood=False))

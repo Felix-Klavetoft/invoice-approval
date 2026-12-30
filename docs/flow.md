@@ -82,7 +82,7 @@ The page leaves some things open. These are the choices made here:
 
 ## Limits
 
-- The Outlook connector does not support attached e-mails, by the same page. The inbox program takes in the files in them.
+- The Outlook connector does not support attached e-mails, by the same page. To take in the files in one, save the attached e-mail as an `.eml` file of its own, and hand that file in with [the inbox program](inbox.md). The core refuses the e-mail around it when the flow has already handed that one in without the attached e-mail.
 - The core takes PDF files of up to 10 MB. A larger file is not saved and gets no invoice, but the core still takes the e-mail and its other files. The answer has status 202, so the run succeeds. For the refused file, `not_accepted_because` has the reason, both in the answer and in the table `attachments` in the database. Check it for each file, also when the run succeeded.
 - The core takes requests of up to 50 MB and 50 files. The files are sent in base64, which makes them a third larger. A larger e-mail fails, and nothing from it is saved.
 - Microsoft's gateway may have a lower limit. Its [page about custom connectors](https://learn.microsoft.com/connectors/custom-connectors/faq) names 3,182,218 bytes for a request to a gateway, and does not make clear if that applies here.

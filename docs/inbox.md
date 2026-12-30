@@ -44,7 +44,7 @@ The program does not notice every file that was cut off. It notices a cut in the
 
 The program has no limit for the number of lines, so a very large e-mail with millions of very short lines can take minutes. On a Linux virtual machine, 13 e-mails inside each other around 12 MB of empty lines took 78 and 80 seconds in two runs. The files after it wait that long. When the e-mail is saved or not accepted, its file moves and is not read again. When it stays in the folder, as when the core service does not answer, the next run reads it again.
 
-You can stop the program at any time and run it again. An e-mail that was saved but not moved is handed in once more, and nothing new is saved.
+You can stop the program at any time and run it again. Ctrl-C ends it with exit code 130. An e-mail that was saved but not moved is handed in once more, and nothing new is saved.
 
 Anyone can write any sender in an e-mail. The service saves the sender and does not check it.
 

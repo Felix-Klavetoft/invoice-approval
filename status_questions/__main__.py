@@ -45,6 +45,8 @@ def main(arguments: Sequence[str] | None = None) -> None:
     parser.add_argument("--url", default=CoreSettings.example, help="the core service")
     parser.add_argument("--key", type=Path, default=Path("test-issuer/private.pem"))
     options = parser.parse_args(arguments)
+    if not options.report.parent.is_dir():
+        parser.error(f"{options.report.parent} is not a folder")
     try:
         settings = GatewaySettings.from_environment(os.environ)
         cores = {

@@ -21,7 +21,12 @@ lazy from email.headerregistry import BaseHeader
 lazy from email.message import MIMEPart
 lazy from email.policy import Policy as AnyPolicy
 
-from invoice_approval.emails import MAX_ATTACHMENTS, MAX_REQUEST_BYTES, SavedEmail
+from invoice_approval.emails import (
+    MAX_ATTACHMENTS,
+    MAX_REQUEST_BYTES,
+    SavedEmail,
+    printable,
+)
 from invoice_approval.records import NotAcceptedError
 from invoice_approval.sign_in import (
     DELIVERY_KEY,
@@ -52,6 +57,11 @@ TOO_LARGE = (
     f"The e-mail is larger than the {MAX_REQUEST_BYTES // 1_000_000} MB that the core"
     " service takes."
 )
+TOO_MANY_FILES = (
+    f"The e-mail has more than {MAX_ATTACHMENTS} attached files, counting the e-mails"
+    " attached to it and the files in them. Send the files in several e-mails."
+)
+EXIT_CODE_WHEN_STOPPED = 130
 REFUSED = {
     HTTPStatus.CONFLICT,
     HTTPStatus.CONTENT_TOO_LARGE,
@@ -115,7 +125,11 @@ def main(arguments: Sequence[str] | None = None) -> None:
     paths = sorted(path for path in options.folder.iterdir() if is_email_file(path))
     if not paths:
         sys.stdout.write(f"There is no .eml file in {options.folder}\n")
-    left = [path for path in paths if not take_in(path, options.port, key)]
+    try:
+        left = [path for path in paths if not take_in(path, options.port, key)]
+    except KeyboardInterrupt:
+        sys.stderr.write("Stopped. Run the same command again to go on.\n")
+        sys.exit(EXIT_CODE_WHEN_STOPPED)
     if left:
         sys.exit(1)
 
@@ -128,9 +142,9 @@ def take_in(path: Path, port: int, key: str) -> bool:
     try:
         sys.stdout.writelines(hand_in_and_move(path, port, key))
     except FileNotFoundError:
-        sys.stdout.write(f"{path.name}: moved by another run\n")
+        sys.stdout.write(f"{printable(path.name)}: moved by another run\n")
     except (HTTPException, NoAnswerError, OSError) as error:
-        sys.stderr.write(f"{path.name}: left in the folder. {error}\n")
+        sys.stderr.write(f"{printable(path.name)}: left in the folder. {error}\n")
         return False
     return True
 
@@ -147,11 +161,11 @@ def hand_in_and_move(path: Path, port: int, key: str) -> list[str]:
         reason = folder / f"{kept_name}.txt"
         reason.write_text(f"{refusal}\n", encoding="utf-8")
         path.replace(folder / f"{kept_name}.eml")
-        return [f"{path.name}: not accepted. {refusal}\n"]
+        return [f"{printable(path.name)}: not accepted. {refusal}\n"]
     folder = path.parent / DONE
     folder.mkdir(exist_ok=True)
     path.replace(folder / f"{kept_name}.eml")
-    return [f"{path.name}: handed in\n", *lines_about(saved)]
+    return [f"{printable(path.name)}: handed in\n", *lines_about(saved)]
 
 
 def read_email_file(path: Path, digest: str) -> dict[str, object]:
@@ -163,7 +177,10 @@ def read_email_file(path: Path, digest: str) -> dict[str, object]:
     except NotAcceptedError:
         raise
     except Exception as error:
-        message = f"The file is not a complete e-mail: {error!r:.200}"
+        message = (
+            "The file is not a complete e-mail. Save the e-mail as a file once more,"
+            f" and put that file in the folder. The fault: {error!r:.200}"
+        )
         raise NotAcceptedError(message) from error
 
 
@@ -301,6 +318,14 @@ def hand_in(email: dict[str, object], port: int, key: str) -> SavedEmail:
     with closing(
         HTTPConnection("127.0.0.1", port, timeout=ANSWER_SECONDS),
     ) as connection:
+        try:
+            connection.connect()
+        except ConnectionRefusedError:
+            message = (
+                f"No core service answers at 127.0.0.1:{port}. Start it, or name its"
+                " port with --port."
+            )
+            raise NoAnswerError(message) from None
         connection.request(
             "POST",
             "/emails",
@@ -311,7 +336,9 @@ def hand_in(email: dict[str, object], port: int, key: str) -> SavedEmail:
         text = answer.read().decode(errors="replace")
     message = f"The core service answered {answer.status}: {text}"
     if answer.status in REFUSED:
-        raise NotAcceptedError(message)
+        files = cast("list[object]", email["attachments"])
+        too_many = len(files) > MAX_ATTACHMENTS
+        raise NotAcceptedError(TOO_MANY_FILES if too_many else message)
     if answer.status != HTTPStatus.ACCEPTED:
         raise NoAnswerError(message)
     return SavedEmail.model_validate_json(text)
