@@ -32,9 +32,9 @@ from invoice_approval.sample_invoices.model import BUYER
 from invoice_approval.sample_invoices.reading_report.decision import Register
 from invoice_approval.sample_invoices.reading_report.progress import (
     Attempt,
-    Progress,
     ProgressError,
     Run,
+    progress_in,
 )
 from invoice_approval.sample_invoices.reading_report.provenance import (
     describe_computer,
@@ -45,6 +45,7 @@ from invoice_approval.sample_invoices.reading_report.provenance import (
 from invoice_approval.sample_invoices.reading_report.scores import check
 from invoice_approval.sample_invoices.reading_report.text import write_report
 lazy from invoice_approval.reading.reader import Reader
+lazy from invoice_approval.sample_invoices.reading_report.progress import Progress
 lazy from invoice_approval.sample_invoices.reading_report.scores import CheckedInvoice
 
 PROGRAM = "python -m invoice_approval.sample_invoices.reading_report"
@@ -102,9 +103,13 @@ def main(arguments: Sequence[str] | None = None) -> None:
             code_checksum=find_checksum_of_code(),
             model_checksum=sha256(connected.model.encode()).hexdigest(),
         )
-        progress = Progress(Path(f"{options.report}.progress"), run)
-        _read_the_rest(connected.reader, samples, progress)
-        _write(options.report, samples, run, progress)
+        with progress_in(Path(f"{options.report}.progress"), run) as progress:
+            if options.report.exists():
+                if not progress.attempts:
+                    progress.delete()
+                parser.error(f"{options.report} already exists")
+            _read_the_rest(connected.reader, samples, progress)
+            _write(options.report, samples, run, progress)
     except BrokenPipeError:
         raise
     except (OSError, SettingsError, SamplesError, ProgressError) as error:

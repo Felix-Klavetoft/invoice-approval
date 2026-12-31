@@ -1,6 +1,7 @@
 import re
 from decimal import Decimal
 from typing import Annotated, Literal, NamedTuple
+lazy from collections.abc import Collection
 lazy from datetime import datetime
 lazy from uuid import UUID
 
@@ -125,6 +126,12 @@ class PurchaseOrder(Record):
         return lines
 
 
+class LineBefore(NamedTuple):
+    line_number: int
+    description: str
+    used: Decimal
+
+
 class SavedPurchaseOrder(Record):
     order_number: SavedText
     supplier_number: SavedText
@@ -186,6 +193,7 @@ def load_purchase_order(
     order: PurchaseOrder,
     *,
     keep_saved: bool = False,
+    same_product: Collection[int] = (),
 ) -> SavedPurchaseOrder:
     require_read_committed(connection)
     scalars = connection.cursor(row_factory=scalar_row)
@@ -197,6 +205,14 @@ def load_purchase_order(
         message = f"There is no supplier {order.supplier_number}. Load it first."
         raise NotAcceptedError(message)
     lock_with_waiting_invoices(connection, order.order_number)
+    terms_before = connection.execute(
+        """
+        SELECT supplier_number, currency
+        FROM purchase_orders JOIN suppliers ON suppliers.id = supplier_id
+        WHERE order_number = %s
+        """,
+        [order.order_number],
+    ).fetchone()
     written = scalars.execute(
         """
         INSERT INTO purchase_orders AS saved
@@ -224,19 +240,31 @@ def load_purchase_order(
     )
     if keep_saved and written is None:
         return read_purchase_order(connection, order_id)
-    used: dict[int, Decimal] = dict(
-        connection.execute(
-            """
-            SELECT line_number, (
-                SELECT coalesce(sum(quantity), 0) FROM purchase_order_line_uses
-                WHERE purchase_order_line_id = purchase_order_lines.id
-            )
-            FROM purchase_order_lines WHERE purchase_order_id = %s
-            """,
-            [order_id],
-        ),
+    lines_before = connection.cursor(row_factory=class_row(LineBefore)).execute(
+        """
+        SELECT line_number, description, (
+            SELECT coalesce(sum(quantity), 0) FROM purchase_order_line_uses
+            WHERE purchase_order_line_id = purchase_order_lines.id
+        ) AS used
+        FROM purchase_order_lines WHERE purchase_order_id = %s
+        """,
+        [order_id],
     )
-    left_out = used.keys() - {line.line_number for line in order.lines}
+    before = {line.line_number: line for line in lines_before}
+    if (
+        terms_before is not None
+        and terms_before != (order.supplier_number, order.currency)
+        and any(line.used for line in before.values())
+    ):
+        supplier_before, currency_before = terms_before
+        message = (
+            f"Order {order.order_number} cannot have the supplier"
+            f" {order.supplier_number} and the currency {order.currency}. Approved"
+            f" invoices already use it with the supplier {supplier_before} and the"
+            f" currency {currency_before}. Load another order with a number of its own."
+        )
+        raise NotAcceptedError(message)
+    left_out = before.keys() - {line.line_number for line in order.lines}
     if left_out:
         message = (
             f"Order {order.order_number} already has line {min(left_out)}. A line is"
@@ -244,13 +272,9 @@ def load_purchase_order(
         )
         raise NotAcceptedError(message)
     for line in order.lines:
-        if line.quantity < used.get(line.line_number, 0):
-            message = (
-                f"Order {order.order_number} cannot have line {line.line_number} with"
-                f" the quantity {line.quantity}. Approved invoices already use"
-                f" {used[line.line_number]} of it."
-            )
-            raise NotAcceptedError(message)
+        saved = before.get(line.line_number)
+        if saved is not None and saved.used:
+            refuse_to_change_what_is_used(order, line, saved, same_product)
     connection.cursor().executemany(
         """
         INSERT INTO purchase_order_lines AS saved
@@ -275,6 +299,50 @@ def load_purchase_order(
         {"responsible": order.responsible, "order_number": order.order_number},
     )
     return read_purchase_order(connection, order_id)
+
+
+def refuse_to_change_what_is_used(
+    order: PurchaseOrder,
+    line: PurchaseOrderLine,
+    saved: LineBefore,
+    same_product: Collection[int],
+) -> None:
+    number = line.line_number
+    refused = f"Order {order.order_number} cannot have line {number}"
+    use = f"Approved invoices already use {saved.used} of it"
+    product = words_of(saved.description)
+    moved_to = next(
+        (
+            other.line_number
+            for other in order.lines
+            if words_of(other.description) == product
+        ),
+        None,
+    )
+    is_same = words_of(line.description) == product or (
+        moved_to is None and number in same_product
+    )
+    if is_same:
+        if line.quantity < saved.used:
+            message = f"{refused} with the quantity {line.quantity}. {use}."
+            raise NotAcceptedError(message)
+        return
+    advice = (
+        "Give another product a line number of its own. If it is the same product"
+        " with a corrected name, send the order to"
+        f" /purchase-orders?same_product={number}."
+        if moved_to is None
+        else f"That is line {moved_to} in this order. Send each product with the line"
+        " number that it already has."
+    )
+    message = (
+        f'{refused} as "{line.description}". {use} as "{saved.description}". {advice}'
+    )
+    raise NotAcceptedError(message)
+
+
+def words_of(description: str) -> list[str]:
+    return description.casefold().split()
 
 
 def lock_with_waiting_invoices(

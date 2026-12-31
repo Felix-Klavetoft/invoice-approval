@@ -5,7 +5,7 @@ import pytest
 lazy import psycopg
 lazy from fastapi.testclient import TestClient
 
-from integration.test_matching import work_while
+from integration.test_matching import load, match_alone, read, values, work_while
 from invoice_approval.records import (
     PurchaseOrder,
     Supplier,
@@ -270,3 +270,101 @@ def test_a_load_that_keeps_saved_records_leaves_what_is_saved_while_it_runs(
     assert [kept.version, kept.bank_account] == [1, "GB00 MINE"]
     assert [kept_order.version, len(kept_order.lines)] == [1, 1]
     assert kept_order.lines[0].quantity == my_order.lines[0].quantity
+
+
+def test_a_line_that_approved_invoices_use_keeps_its_product(
+    vera: TestClient,
+    admin: psycopg.Connection,
+) -> None:
+    paper = line(1)
+    pens = line(2) | {"description": "Pens"}
+    sent_first = order("PO-Kumquat", "S-Kumquat", paper, pens)
+    load("Kumquat", lines=PurchaseOrder.model_validate(sent_first).lines)
+    match_alone(read(values("Kumquat", "KU-1")))
+
+    def send(*lines: Body, **params: int) -> tuple[int, Body]:
+        sent = order("PO-Kumquat", "S-Kumquat", *lines)
+        answer = vera.post("/purchase-orders", params=params, json=sent)
+        return answer.status_code, answer.json()
+
+    exchanged = [pens | {"line_number": 1}, paper | {"line_number": 2}]
+    corrected = paper | {"description": "Copy paper, A4"}
+    refused = "Order PO-Kumquat cannot have line 1 as"
+    used = 'Approved invoices already use 10 of it as "Copy paper A4".'
+
+    for params in ({}, {"same_product": 1}):
+        assert send(*exchanged, **params) == (
+            409,
+            {
+                "detail": f'{refused} "Pens". {used} That is line 2 in this order.'
+                " Send each product with the line number that it already has.",
+            },
+        )
+    for params in ({}, {"same_product": 2}):
+        assert send(corrected, pens, **params) == (
+            409,
+            {
+                "detail": f'{refused} "Copy paper, A4". {used} Give another product a'
+                " line number of its own. If it is the same product with a corrected"
+                " name, send the order to /purchase-orders?same_product=1.",
+            },
+        )
+    assert admin.execute(
+        "SELECT version FROM purchase_orders WHERE order_number = 'PO-Kumquat'",
+    ).fetchall() == [(1,)]
+
+    unused = pens | {"description": "Pencils"}
+    dearer = paper | {"description": "COPY  paper A4", "unit_price": "5.00"}
+    for lines, params in (
+        ((dearer, unused), {}),
+        ((corrected, unused), {"same_product": 1}),
+    ):
+        status, saved = send(*lines, **params)
+        assert (status, saved["lines"]) == (200, list(lines))
+
+
+def test_an_order_that_approved_invoices_use_keeps_its_supplier_and_currency(
+    vera: TestClient,
+    admin: psycopg.Connection,
+) -> None:
+    load("Pomelo")
+    vera.post("/suppliers", json=supplier("S-Other"))
+    changes: list[Body] = [
+        {"supplier_number": "S-Other"},
+        {"supplier_number": "S-Other", "currency": "EUR"},
+        {"currency": "EUR"},
+        {"supplier_number": "S-Pomelo", "currency": "GBP"},
+    ]
+
+    def send(change: Body) -> tuple[int, Body]:
+        sent = order("PO-Pomelo", "S-Pomelo", line(1)) | change
+        answer = vera.post("/purchase-orders", json=sent)
+        return answer.status_code, answer.json()
+
+    before = [send(change)[0] for change in changes]
+    match_alone(read(values("Pomelo", "PO-1", quantity=1)))
+    [(version,)] = admin.execute(
+        "SELECT version FROM purchase_orders WHERE order_number = 'PO-Pomelo'",
+    )
+    *refused, (status, saved) = [send(change) for change in changes]
+
+    used = (
+        "Approved invoices already use it with the supplier S-Pomelo and the currency"
+        " GBP. Load another order with a number of its own."
+    )
+    assert before == [200] * len(changes)
+    assert refused == [
+        (
+            409,
+            {
+                "detail": f"Order PO-Pomelo cannot have the supplier {number} and the"
+                f" currency {currency}. {used}",
+            },
+        )
+        for number, currency in (
+            ("S-Other", "GBP"),
+            ("S-Other", "EUR"),
+            ("S-Pomelo", "EUR"),
+        )
+    ]
+    assert (status, saved["version"]) == (200, version)

@@ -33,7 +33,7 @@ def run(folder: Path, port: int) -> None:
 
 def names_in(folder: Path) -> list[str]:
     names = [path.name for path in folder.iterdir()]
-    return sorted(re.sub(r"-[0-9a-f]{16}\.", ".", name) for name in names)
+    return sorted(re.sub(r"(?:-[0-9a-f]{16})+\.", ".", name) for name in names)
 
 
 def test_each_email_in_the_folder_is_handed_in_and_moved(

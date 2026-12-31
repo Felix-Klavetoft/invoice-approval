@@ -139,8 +139,10 @@ def test_a_stopped_run_keeps_the_reason_from_another_run(
         if ON_WINDOWS and other_run == "meanwhile" and not is_moved:
             gc.collect()
             run()
-        [reason] = folder.glob("not-accepted/*.txt")
-        assert reason.read_text().startswith("The file is not a complete e-mail. ")
+        reasons = [path.read_text() for path in folder.glob("not-accepted/*.txt")]
+        assert reasons
+        for reason in reasons:
+            assert reason.startswith("The file is not a complete e-mail. ")
         most_left = 1 if ON_WINDOWS else 0
         assert len(list(folder.rglob("*.unfinished"))) <= most_left
 

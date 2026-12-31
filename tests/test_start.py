@@ -132,7 +132,7 @@ jq '(input[.order_number // .supplier_number]) // .' <(echo "$2") changed
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="load-samples.sh needs a shell")
-def test_a_start_asks_the_core_to_keep_what_is_saved_and_says_what_differs(
+def test_loading_the_samples_keeps_what_is_saved_and_says_what_differs(
     tmp_path: Path,
 ) -> None:
     copy_with_stubs(tmp_path)
@@ -222,7 +222,7 @@ def write_samples(folder: Path, suppliers: object, orders: object) -> None:
 
 def load_samples(folder: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["/bin/bash", "scripts/load-samples.sh", "samples", "--keep-saved"],
+        ["/bin/bash", "scripts/load-samples.sh", "samples"],
         cwd=folder,
         env=with_stubs(folder),
         capture_output=True,

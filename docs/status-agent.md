@@ -180,6 +180,8 @@ The questions are about a fixed set of invoices, which needs a database without 
    uv run --env-file .env python -m status_questions.sample_invoices
    ```
 
+   The command saves nothing when the database already has an invoice, or has other values for a supplier or an order with the same number as a sample one. It then says which record is in the way.
+
 2. Start the core service, and ask every question. Name the gateway and its version for the report:
 
    ```

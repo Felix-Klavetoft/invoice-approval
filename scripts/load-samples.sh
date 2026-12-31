@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[ $# -eq 1 ] || { [ $# -eq 2 ] && [ "$2" = --keep-saved ]; } || {
-	echo "usage: scripts/load-samples.sh <folder with sample invoices> [--keep-saved]" >&2
-	echo "With --keep-saved, a supplier or an order that is already saved is left as it is." >&2
+[ $# -eq 1 ] || {
+	echo "usage: scripts/load-samples.sh <folder with sample invoices>" >&2
+	echo "A supplier or an order that is already saved is left as it is." >&2
 	exit 2
 }
 samples=$(cd "$1" && pwd)
-keep_saved=false
-[ $# -eq 1 ] || keep_saved=true
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 core=http://127.0.0.1:8000
 omar=0c0e5e1f-0000-4000-8000-00000000000b
@@ -24,7 +22,7 @@ load() {
 	loaded=0
 	left=0
 	while read -r row; do
-		answer=$(curl --silent --show-error --fail-with-body --noproxy 127.0.0.1 --oauth2-bearer "$token" --header "Content-Type: application/json" --data "$row" "$core/$1?keep_saved=$keep_saved") || {
+		answer=$(curl --silent --show-error --fail-with-body --noproxy 127.0.0.1 --oauth2-bearer "$token" --header "Content-Type: application/json" --data "$row" "$core/$1?keep_saved=true") || {
 			echo "load-samples.sh: one of the $1 was not loaded. $answer" >&2
 			return 1
 		}

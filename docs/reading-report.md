@@ -64,7 +64,9 @@ The program saves each invoice in `<report>.progress` as soon as it is read. Pre
 
 It does not go on when the reader, the full name of the model, the options, the commit, the code in `src`, `uv.lock`, the versions, the computer or the invoices are not the same as before. For the model's name and the code, the saved file has checksums. The program does not compare the address of the service. It does not start when the report exists.
 
-If another run has made a report with the same name in the meantime, that report is left as it is. The program then writes its own report beside it, under a random name that ends with `.new`, says so and stops with exit code 1. A program that is killed just as it saves the report can leave an empty file with the report's name. Delete that file and run the command again.
+Only one run at a time can use the saved file. A second run with the same report name stops with exit code 2 before it reads an invoice, and says that another run uses the file. When the first run has just written its report, the second says that the report exists, also with exit code 2 and without reading an invoice. The system lets go of the file when a run ends, also when it is killed, so the next run can go on.
+
+If a file with the name of the report is made while the program reads the invoices, that report is left as it is. The program then writes its own report beside it, under a random name that ends with `.new`, says so and stops with exit code 1. A program that is killed just as it saves the report can leave an empty file with the report's name. Delete that file and run the command again.
 
 | What happens to one invoice | Result |
 | --- | --- |

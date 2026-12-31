@@ -38,6 +38,7 @@ The program goes through the folder once. Run it again when there are new files.
 | The e-mail has more than 8 KB in one header that the program reads, or more than 256 KB in all of them, with those of its parts and of the e-mails attached to it | Nothing is saved. The file moves to `inbox/not-accepted`, beside a `.txt` file with the reason |
 | The e-mail has more than 1000 parts, or more than 25 levels of parts inside each other, with those of the e-mails attached to it | Nothing is saved. The file moves to `inbox/not-accepted`, beside a `.txt` file with the reason |
 | Another file is saved under the same name while the program hands in the first | The first is handed in, or not accepted, and is not moved, because the new file has replaced it. The new file is left in the folder under another name, which the program prints. Run the program again to hand it in |
+| Another program writes in a file that is on its way to `done` or `not-accepted`, or is already there | The program looks for this right after it has moved a file, in that file and in each file that is there since the same e-mail came before. It moves the changed file back to the folder under another name, which it prints. A `.txt` file with a reason stays. Run the program again to hand it in |
 | The core service or its database does not answer, the whole answer has not come after 60 seconds, the core service refuses the delivery key, or the answer does not say what was saved | The file stays in the folder, and the program ends with exit code 1. Run it again |
 | The file cannot be moved, as when `done` is a file and not a folder | The program prints the id of each invoice that is saved, why the file was not moved, and the name that the file now has in the folder. It goes on with the next file, and ends with exit code 1. Correct the fault and run it again. Nothing is saved twice |
 | The folder cannot be read, or the port is not between 1 and 65535 | The program hands in nothing. It says what is wrong and ends with exit code 2 |
@@ -46,6 +47,14 @@ The program goes through the folder once. Run it again when there are new files.
 The program does not notice every file that was cut off. It notices a cut in the headers. In an e-mail that is in parts, as one with a text and an attached file is, it also notices a cut anywhere before the last boundary. An e-mail with only a text, or with one file as its whole body, does not say where it ends, so a cut in that body can pass.
 
 The program has no limit for the number of lines, so a very large e-mail with millions of very short lines can take minutes. On a Linux virtual machine, 13 e-mails inside each other around 12 MB of empty lines took 78 and 80 seconds in two runs. The files after it wait that long. When the e-mail is saved or not accepted, its file moves and is not read again. When it stays in the folder, as when the core service does not answer, the next run reads it again.
+
+A program that keeps the file open can still write in it after that last look, and the inbox program does not notice. The e-mail is then in `done` or `not-accepted` and has not been handed in. It stays there: each file that the program moves gets a name of its own, so an e-mail that comes again never replaces the file from the time before. The same can happen when the inbox program is stopped just after it has moved a file. A program that saves each e-mail under another name, and renames it to `.eml` when it is whole, avoids this. The name of a moved file ends with the first 16 characters of the SHA-256 checksum of what was handed in, so this command lists each file in `done` that has changed since:
+
+```
+for file in inbox/done/*.eml; do [[ "$file" == *-"$(openssl dgst -sha256 -r < "$file" | cut -c 1-16)".eml ]] || echo "$file"; done
+```
+
+Write `not-accepted` in place of `done` to look there. Move such a file back to `inbox`, and run the program again.
 
 You can stop the program at any time and run it again. Ctrl-C ends it with exit code 130. An e-mail that was saved but not moved is handed in once more, and nothing new is saved.
 

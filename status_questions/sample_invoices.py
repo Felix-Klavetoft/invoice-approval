@@ -23,6 +23,7 @@ from invoice_approval.matching import match_invoice, save_values
 from invoice_approval.records import (
     PurchaseOrder,
     PurchaseOrderLine,
+    Record,
     Supplier,
     Viewer,
     load_purchase_order,
@@ -161,11 +162,11 @@ def main(arguments: Sequence[str] | None = None) -> None:
 
 def load() -> None:
     with transaction("sample data") as connection:
+        for supplier in SUPPLIERS:
+            save_records(connection, supplier)
         if connection.execute("SELECT FROM invoices LIMIT 1").rowcount:
             message = "The database already has invoices. Start with an empty one."
             raise NotEmptyError(message)
-        for supplier in SUPPLIERS:
-            save_records(connection, supplier)
         act_as(connection, DELIVERY.name)
         for invoice, invoice_id in zip(INVOICES, hand_in(connection), strict=False):
             process(connection, invoice, invoice_id)
@@ -176,30 +177,36 @@ def act_as(connection: psycopg.Connection, name: str) -> None:
 
 
 def save_records(connection: psycopg.Connection, supplier: SampleSupplier) -> None:
-    load_supplier(
-        connection,
-        Supplier(
-            supplier_number=supplier.number,
-            name=supplier.name,
-            bank_account=ACCOUNT,
-        ),
+    sent = Supplier(
+        supplier_number=supplier.number,
+        name=supplier.name,
+        bank_account=ACCOUNT,
     )
+    saved = load_supplier(connection, sent, keep_saved=True)
+    require_the_same(sent, saved, f"supplier {supplier.number}")
     line = PurchaseOrderLine(
         line_number=1,
         description=GOODS,
         quantity=Decimal(100_000),
         unit_price=Decimal(1),
     )
-    load_purchase_order(
-        connection,
-        PurchaseOrder(
-            order_number=supplier.order_number,
-            supplier_number=supplier.number,
-            currency="GBP",
-            responsible=USERS[supplier.responsible].user_id,
-            lines=(line,),
-        ),
+    order = PurchaseOrder(
+        order_number=supplier.order_number,
+        supplier_number=supplier.number,
+        currency="GBP",
+        responsible=USERS[supplier.responsible].user_id,
+        lines=(line,),
     )
+    saved_order = load_purchase_order(connection, order, keep_saved=True)
+    require_the_same(order, saved_order, f"purchase order {supplier.order_number}")
+
+
+def require_the_same(sent: Record, saved: Record, name: str) -> None:
+    if saved.model_dump(exclude={"id", "version"}) != sent.model_dump():
+        message = (
+            f"The database already has another {name}. Start with an empty database."
+        )
+        raise NotEmptyError(message)
 
 
 def hand_in(connection: psycopg.Connection) -> list[UUID]:

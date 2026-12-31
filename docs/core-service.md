@@ -48,6 +48,8 @@ The core service holds the suppliers, the purchase orders and the invoices in Po
 
    Quantities and prices are sent as text, so that they stay exact. An order can also have `responsible`, the id of the person who is responsible for its invoices. Load the order again with another one, and the invoices that wait for a person follow. `/purchase-orders?keep_saved=true` leaves an order that is already saved as it is, with its lines. An order has at most 1000 lines, and so has [a correction](approval.md#correcting).
 
+   An order that approved invoices use keeps its supplier and its currency. A line that they use keeps its product, so the same order with its lines in another order gets 409. Letter case and the number of spaces in the description do not count. To correct the name of the product on such a line, send the order to `/purchase-orders?same_product=1`, where 1 is the number of the line. For several lines, use `?same_product=1&same_product=2`. [The database](database.md#versions) says what else a load refuses.
+
    A request that waits more than 5 seconds for an order or an invoice that somebody else is changing gets 503. Send it again.
 
 7. See who changed what:

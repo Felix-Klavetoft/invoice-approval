@@ -12,7 +12,7 @@ lazy from uuid import UUID
 from pydantic import BeforeValidator, Field, PlainSerializer
 
 from invoice_approval.confidence import Confidence
-from invoice_approval.records import Currency, Record, SavedText
+from invoice_approval.records import Currency, Record, SavedText, words_of
 
 RULES_VERSION = 4
 SURE_ENOUGH = frozenset({Confidence.HIGH, Confidence.MEDIUM})
@@ -427,12 +427,8 @@ def _with_description(
     order_lines: Sequence[OrderLine],
     description: str,
 ) -> list[OrderLine]:
-    wanted = _words(description)
-    return [line for line in order_lines if _words(line.description) == wanted]
-
-
-def _words(description: str) -> list[str]:
-    return description.casefold().split()
+    wanted = words_of(description)
+    return [line for line in order_lines if words_of(line.description) == wanted]
 
 
 def _price_differs(line: InvoiceLine, order_line: OrderLine) -> bool:

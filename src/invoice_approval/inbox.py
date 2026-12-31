@@ -168,7 +168,7 @@ def take_in(path: Path, port: int, key: str) -> bool:
         return False
     fault = None
     try:
-        lines += move(path, digest, reason)
+        lines.extend(move(path, digest, reason))
     except NotMovedError as error:
         fault = error
     finally:
@@ -202,21 +202,21 @@ def hand_in_file(
     return [f"{name}: handed in\n", *lines_about(saved)], None
 
 
-def move(path: Path, digest: str, reason: str | None) -> list[str]:
+def move(path: Path, digest: str, reason: str | None) -> Iterator[str]:
     folder = path.parent / (DONE if reason is None else NOT_ACCEPTED)
     stem = ENDING_FROM_AN_EARLIER_RUN.sub("", path.stem)[:50]
-    kept = folder / f"{stem}-{digest[:16]}.eml"
     now = path
     try:
         folder.mkdir(exist_ok=True)
         now = path.rename(path.with_name(f"{stem}-{token_hex(8)}.eml"))
         _, digest_now = read_file(now)
         if digest_now != digest:
-            left = (
+            yield (
                 f"  Another file has taken its name. That file is left as"
                 f" {printable(now.name)}. Run the program again to hand it in.\n"
             )
-            return [left]
+            return
+        kept = folder / f"{now.stem}-{digest[:16]}.eml"
         if reason is not None:
             write_over(kept.with_suffix(".txt"), reason.encode())
         if not now.is_symlink():
@@ -226,7 +226,8 @@ def move(path: Path, digest: str, reason: str | None) -> list[str]:
     except OSError as error:
         if not now.exists():
             gone = "The file is no longer in the folder. Another run may have moved it."
-            return [f"  {gone}\n"]
+            yield f"  {gone}\n"
+            return
         saved = "The e-mail is saved. " if reason is None else ""
         message = (
             f"not moved to {folder.name}. {saved}The file is still in the folder, as"
@@ -234,7 +235,34 @@ def move(path: Path, digest: str, reason: str | None) -> list[str]:
             f" {error}"
         )
         raise NotMovedError(message) from error
-    return []
+    try:
+        yield from take_back_other_emails(folder, digest)
+    except OSError as error:
+        message = (
+            f"moved to {folder.name}, as {printable(kept.name)}. The program could not"
+            " see if another program has written in a file with that e-mail, or could"
+            f" not move the file back. {error}"
+        )
+        raise NotMovedError(message) from error
+
+
+def take_back_other_emails(folder: Path, digest: str) -> Iterator[str]:
+    for kept in sorted(folder.glob(f"*-{digest[:16]}.eml")):
+        if not is_email_file(kept):
+            continue
+        try:
+            _, digest_now = read_file(kept)
+            if digest_now == digest:
+                continue
+            stem = ENDING_FROM_AN_EARLIER_RUN.sub("", kept.stem)
+            left = kept.rename(folder.with_name(f"{stem}-{token_hex(8)}.eml"))
+        except FileNotFoundError:
+            continue
+        yield (
+            f"  Another program has written in {folder.name}/{printable(kept.name)}."
+            f" That file is now {printable(left.name)}. Run the program again to hand"
+            " it in.\n"
+        )
 
 
 def read_email_file(content: bytes, digest: str) -> dict[str, object]:

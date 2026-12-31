@@ -402,6 +402,62 @@ def test_a_stopped_run_goes_on_with_the_invoices_that_are_left(samples: Path) ->
     assert not again.files_asked_about
 
 
+def test_a_second_run_of_the_same_report_stops_and_leaves_the_first_alone(
+    samples: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seconds: list[Outcome] = []
+
+    def start_another_run(file: str, answer: Answer) -> Reply:
+        if file in {"0001.pdf", "0004.pdf"}:
+            seconds.append(write_report(samples))
+        is_down = file == "0004.pdf"
+        return refusal(503, "full") if is_down else answer_right(file, answer)
+
+    stopped = write_report(samples, start_another_run)
+    shown = capsys.readouterr().err
+    finished = write_report(samples)
+
+    assert "Stopped at 0004.pdf" in str(stopped.exit_code)
+    assert seconds == [Outcome(2, "", [])] * 2
+    progress = samples.parent / "report.md.progress"
+    message = (
+        f"another run uses {progress}. Run the command again when that run has ended,"
+        " or give the report another name"
+    )
+    assert shown.count(message) == len(seconds)
+    assert finished.exit_code == 0
+    assert finished.files_asked_about == ["0004.pdf", "0005.pdf", "0006.pdf"]
+    assert "| every layout | 6 | 6 (100.0%) |" in finished.report
+
+
+def test_a_run_that_waited_while_another_wrote_the_report_reads_nothing(
+    samples: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    others: list[Outcome] = []
+
+    def find_computer_after_another_run() -> str:
+        monkeypatch.undo()
+        others.append(write_report(samples))
+        return "this computer"
+
+    monkeypatch.setattr(
+        report_program,
+        "describe_computer",
+        find_computer_after_another_run,
+    )
+
+    late = write_report(samples)
+
+    [other] = others
+    assert other.exit_code == 0
+    assert late == Outcome(2, other.report, [])
+    assert "report.md already exists" in capsys.readouterr().err
+    assert {path.name for path in samples.parent.iterdir()} == {"report.md", "samples"}
+
+
 def test_a_report_leaves_every_other_file_in_its_folder_as_it_was(
     samples: Path,
 ) -> None:

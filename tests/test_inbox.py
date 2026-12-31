@@ -440,6 +440,63 @@ def test_an_email_that_takes_the_name_of_the_one_handed_in_is_handed_in_too(
     assert files_under(tmp_path / "done") == ["second.pdf"]
 
 
+@pytest.mark.parametrize("target", ["done", "not-accepted"])
+@pytest.mark.parametrize(
+    "moment",
+    ["just before the move", "after the run", "just before the same one is moved"],
+)
+def test_an_email_written_in_a_file_that_is_moved_is_handed_in_too(
+    moment: str,
+    target: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("DELIVERY_KEY", "secret" * 6)
+    write_one(tmp_path / "new.eml", "first.pdf")
+    first = (tmp_path / "new.eml").read_bytes()
+    second = email_with(("second.pdf", PDF)).as_bytes()
+    core = CoreStandIn()
+    core.refuses = target == "not-accepted"
+    move = Path.replace
+    moved: list[Path] = []
+
+    def write_and_move(path: Path, to: Path) -> Path:
+        if path.suffix == ".eml":
+            if moment == "just before the move":
+                path.write_bytes(second)
+            elif moment == "just before the same one is moved" and moved:
+                moved[0].write_bytes(second)
+            moved.append(to)
+        return move(path, to)
+
+    monkeypatch.setattr(Path, "replace", write_and_move)
+    run_against(core, tmp_path)
+    if moment != "just before the move":
+        assert "Another program" not in capsys.readouterr().out
+        if moment == "after the run":
+            moved[0].write_bytes(second)
+        (tmp_path / "new.eml").write_bytes(first)
+        run_against(core, tmp_path)
+
+    [left] = tmp_path.glob("*.eml")
+    assert files_in(left.read_bytes()) == [("second.pdf", PDF)]
+    assert (
+        f"  Another program has written in {target}/{moved[0].name}. That file is now"
+        f" {left.name}. Run the program again to hand it in.\n"
+    ) in capsys.readouterr().out
+    kept = {path.name for path in (tmp_path / target).iterdir()}
+    reasons = {path.with_suffix(".txt").name for path in moved}
+    assert kept == {path.name for path in moved[1:]} | (
+        reasons if target == "not-accepted" else set()
+    )
+
+    run_against(core, tmp_path)
+
+    assert core.taken[-1] == "second.pdf"
+    assert files_under(tmp_path) == []
+
+
 def test_an_answer_that_cannot_be_read_does_not_stop_the_other_files(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -497,11 +554,15 @@ def test_an_email_replaced_while_it_is_read_never_gets_the_identity_of_another(
     ]
 
 
+def same_ending(_: int) -> str:
+    return "0123456789abcdef"
+
+
 def in_the_way(target: Path, step: str, content: bytes) -> Path:
     if step == "the folder":
         target.write_bytes(b"")
         return target
-    place = target / f"new-{sha256(content).hexdigest()[:16]}.eml"
+    place = target / f"new-{same_ending(8)}-{sha256(content).hexdigest()[:16]}.eml"
     place.mkdir(parents=True)
     return place
 
@@ -519,6 +580,7 @@ def test_a_file_that_cannot_be_moved_is_named_as_it_is_now(
     write_one(tmp_path / "new.eml", "first.pdf")
     content = (tmp_path / "new.eml").read_bytes()
     obstacle = in_the_way(tmp_path / target, step, content)
+    monkeypatch.setattr(inbox, "token_hex", same_ending)
     core = CoreStandIn()
     core.refuses = target == "not-accepted"
 

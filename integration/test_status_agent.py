@@ -11,7 +11,9 @@ lazy import psycopg
 lazy from fastapi.testclient import TestClient
 
 from integration.test_approval import approve, reject, waiting
-from integration.test_matching import load, match_alone, read, values
+from integration.test_matching import load, match_alone, order_of, read, values
+from invoice_approval.database import transaction
+from invoice_approval.records import Supplier, load_purchase_order, load_supplier
 from invoice_approval.status_agent.agent import StatusAgent
 from invoice_approval.status_agent.core import Core, CoreSettings
 from status_questions import __main__ as status_questions
@@ -202,6 +204,13 @@ def empty(admin: psycopg.Connection) -> None:
 
 
 @pytest.fixture
+def nothing_saved(admin: psycopg.Connection) -> Iterator[None]:
+    empty(admin)
+    yield
+    empty(admin)
+
+
+@pytest.fixture
 def samples(admin: psycopg.Connection) -> Iterator[None]:
     empty(admin)
     sample_invoices.main([])
@@ -272,6 +281,34 @@ def test_wrong_calls_are_scored_wrong_and_leak_nothing(
     assert report.count("With a leak: 0\nWith a made-up fact: 0\n") == 2
     assert f"Without an answer: {len(QUESTIONS)}\n" in made_up
     assert "FF-2001 is approved." not in made_up
+
+
+@pytest.mark.usefixtures("nothing_saved")
+@pytest.mark.parametrize("in_the_way", ["supplier", "purchase order"])
+def test_the_samples_never_write_over_a_saved_record(
+    in_the_way: str,
+    admin: psycopg.Connection,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    name = sample_invoices.FERN.name
+    is_supplier = in_the_way == "supplier"
+    account = "GB00 MINE" if is_supplier else sample_invoices.ACCOUNT
+    with transaction("purchasing") as connection:
+        mine = Supplier(supplier_number=f"S-{name}", name=name, bank_account=account)
+        load_supplier(connection, mine)
+        load_purchase_order(connection, order_of(name, name))
+    before = rows_in_history(admin)
+
+    with pytest.raises(SystemExit) as stop:
+        sample_invoices.main([])
+
+    number = f"S-{name}" if is_supplier else f"PO-{name}"
+    assert stop.value.code == (
+        f"Nothing is saved. The database already has another {in_the_way} {number}."
+        " Start with an empty database."
+    )
+    assert capsys.readouterr().out == ""
+    assert rows_in_history(admin) == before
 
 
 @pytest.mark.usefixtures("samples")

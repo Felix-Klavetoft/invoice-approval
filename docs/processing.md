@@ -12,7 +12,7 @@ This program takes each invoice that has been handed in, checks its PDF file, re
    scripts/load-samples.sh samples
    ```
 
-   It loads them only in a core service at `http://127.0.0.1:8000`. If you have changed a supplier or an order that has a number from the samples, this command sends the sample again, which can undo your change. Add `--keep-saved`, as `scripts/start.sh` does, to add only what is new. The command then says how many of the saved ones differ from the samples.
+   It loads them only in a core service at `http://127.0.0.1:8000`. A supplier or an order that is already saved with a number from the samples is left as it is. The command then says how many of the saved ones differ from the samples.
 
 2. [Hand in an e-mail](inbox.md) with sample invoices.
 

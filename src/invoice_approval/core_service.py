@@ -242,10 +242,16 @@ def post_supplier(
 def post_purchase_order(
     order: PurchaseOrder,
     connection: Transaction,
+    same_product: Annotated[frozenset[int], Query()] = frozenset(),
     *,
     keep_saved: bool = False,
 ) -> SavedPurchaseOrder:
-    return load_purchase_order(connection, order, keep_saved=keep_saved)
+    return load_purchase_order(
+        connection,
+        order,
+        keep_saved=keep_saved,
+        same_product=same_product,
+    )
 
 
 @delivery.post("/emails", status_code=202)
