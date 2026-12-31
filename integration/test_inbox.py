@@ -138,7 +138,8 @@ def test_a_run_stopped_between_saving_and_moving_can_be_run_again(
         """,
         [pdf("stopped")],
     ).fetchall() == [(1,)]
-    assert len(INVOICE.findall(printed.out)) == 1
+    shown_before_the_stop, shown_again = INVOICE.findall(printed.out)
+    assert shown_before_the_stop == shown_again
     assert rows_in_history(admin) == saved
     assert names_in(folder) == ["done"]
 

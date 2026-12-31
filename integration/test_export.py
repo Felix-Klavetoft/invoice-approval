@@ -135,7 +135,7 @@ def test_a_stop_at_any_point_gives_one_whole_file_after_the_next_run(
     match_alone(invoice_id)
     left = {
         "before the write": [],
-        "halfway": [f"{invoice_id}.unfinished"],
+        "halfway": [],
         "after the write": [f"{invoice_id}.json"],
     }
 

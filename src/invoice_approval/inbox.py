@@ -1,18 +1,18 @@
+import asyncio
 import json
 import os
 import re
 import sys
 from argparse import ArgumentParser
 from base64 import b64encode
-from contextlib import closing
+from contextlib import suppress
 from email import message_from_bytes
 from email.headerregistry import HeaderRegistry
 from email.message import EmailMessage
 from email.policy import EmailPolicy
 from functools import cache, partial
-from hashlib import file_digest
+from hashlib import sha256
 from http import HTTPStatus
-from http.client import HTTPConnection, HTTPException
 from itertools import count, islice
 from pathlib import Path
 from secrets import token_hex
@@ -22,6 +22,7 @@ lazy from email.headerregistry import BaseHeader
 lazy from email.message import MIMEPart
 lazy from email.policy import Policy as AnyPolicy
 
+import httpx2
 from pydantic import ValidationError
 
 from invoice_approval.emails import (
@@ -30,6 +31,7 @@ from invoice_approval.emails import (
     SavedEmail,
     printable,
 )
+from invoice_approval.private_files import write_over
 from invoice_approval.records import NotAcceptedError
 from invoice_approval.sign_in import (
     DELIVERY_KEY,
@@ -41,6 +43,9 @@ from invoice_approval.sign_in import (
 DONE = "done"
 NOT_ACCEPTED = "not-accepted"
 ANSWER_SECONDS = 60
+LAST_PORT = 65535
+RIGHTS_OF_THE_OWNER = 0o700
+ENDING_FROM_AN_EARLIER_RUN = re.compile(r"(?:-[0-9a-f]{16})+$")
 PART_HEADER = re.compile(r"(?:^|[\r\n])content-type:", re.IGNORECASE)
 MESSAGE_ID = re.compile(r"<[!-;=?-~]{1,800}>")
 MOST_IN_A_HEADER = 8 * 1024
@@ -73,6 +78,10 @@ REFUSED = {
 
 
 class NoAnswerError(Exception):
+    pass
+
+
+class NotMovedError(Exception):
     pass
 
 
@@ -119,13 +128,18 @@ def main(arguments: Sequence[str] | None = None) -> None:
     parser.add_argument("folder", type=Path)
     parser.add_argument("--port", type=int, default=8000)
     options = parser.parse_args(arguments)
+    if not 0 < options.port <= LAST_PORT:
+        parser.error(f"{options.port} is not a port from 1 to {LAST_PORT}")
     if not options.folder.is_dir():
         parser.error(f"{options.folder} is not a folder")
     try:
         key = read_delivery_key(os.environ)
     except SettingError as error:
         parser.error(str(error))
-    paths = sorted(path for path in options.folder.iterdir() if is_email_file(path))
+    try:
+        paths = sorted(path for path in options.folder.iterdir() if is_email_file(path))
+    except OSError as error:
+        parser.error(f"{options.folder} cannot be read: {error.strerror}")
     if not paths:
         sys.stdout.write(f"There is no .eml file in {options.folder}\n")
     try:
@@ -138,55 +152,94 @@ def main(arguments: Sequence[str] | None = None) -> None:
 
 
 def is_email_file(path: Path) -> bool:
-    return path.suffix.lower() == ".eml" and path.is_file()
+    return path.suffix.lower() == ".eml" and path.info.is_file()
 
 
 def take_in(path: Path, port: int, key: str) -> bool:
-    try:
-        sys.stdout.writelines(hand_in_and_move(path, port, key))
-    except FileNotFoundError:
-        sys.stdout.write(f"{printable(path.name)}: moved by another run\n")
-    except (HTTPException, NoAnswerError, OSError) as error:
-        sys.stderr.write(f"{printable(path.name)}: left in the folder. {error}\n")
-        return False
-    return True
-
-
-def hand_in_and_move(path: Path, port: int, key: str) -> list[str]:
-    digest = digest_of(path)
     name = printable(path.name)
-    reason = None
     try:
-        saved = hand_in(read_email_file(path, digest), port, key)
-        lines = [f"{name}: handed in\n", *lines_about(saved)]
-    except NotAcceptedError as refusal:
-        reason = f"{refusal}\n"
-        lines = [f"{name}: not accepted. {reason}"]
-    own = path.rename(path.with_name(f"{path.stem[:50]}-{token_hex(8)}.eml"))
-    if digest_of(own) != digest:
-        left = (
-            f"  Another file has taken its name. That file is left as"
-            f" {printable(own.name)}. Run the program again to hand it in.\n"
-        )
-        return [*lines, left]
-    kept_name = f"{path.stem[:50]}-{digest[:16]}"
-    folder = path.parent / (DONE if reason is None else NOT_ACCEPTED)
-    folder.mkdir(exist_ok=True)
-    if reason is not None:
-        (folder / f"{kept_name}.txt").write_text(reason, encoding="utf-8")
-    own.replace(folder / f"{kept_name}.eml")
-    return lines
+        content, digest = read_file(path)
+        lines, reason = hand_in_file(name, content, digest, port, key)
+    except FileNotFoundError:
+        sys.stdout.write(f"{name}: moved by another run\n")
+        return True
+    except (NoAnswerError, OSError) as error:
+        sys.stderr.write(f"{name}: left in the folder. {error}\n")
+        return False
+    fault = None
+    try:
+        lines += move(path, digest, reason)
+    except NotMovedError as error:
+        fault = error
+    finally:
+        sys.stdout.writelines(lines)
+    if fault is not None:
+        sys.stdout.flush()
+        sys.stderr.write(f"{name}: {fault}\n")
+    return fault is None
 
 
-def digest_of(path: Path) -> str:
+def read_file(path: Path) -> tuple[bytes, str]:
     with path.open("rb") as file:
-        return file_digest(file, "sha256").hexdigest()
+        content = file.read(MAX_REQUEST_BYTES + 1)
+        digest = sha256(content)
+        while more := file.read(MAX_REQUEST_BYTES):
+            digest.update(more)
+    return content, digest.hexdigest()
 
 
-def read_email_file(path: Path, digest: str) -> dict[str, object]:
-    if path.stat().st_size > MAX_REQUEST_BYTES:
+def hand_in_file(
+    name: str,
+    content: bytes,
+    digest: str,
+    port: int,
+    key: str,
+) -> tuple[list[str], str | None]:
+    try:
+        saved = hand_in(read_email_file(content, digest), port, key)
+    except NotAcceptedError as refusal:
+        return [f"{name}: not accepted. {refusal}\n"], f"{refusal}\n"
+    return [f"{name}: handed in\n", *lines_about(saved)], None
+
+
+def move(path: Path, digest: str, reason: str | None) -> list[str]:
+    folder = path.parent / (DONE if reason is None else NOT_ACCEPTED)
+    stem = ENDING_FROM_AN_EARLIER_RUN.sub("", path.stem)[:50]
+    kept = folder / f"{stem}-{digest[:16]}.eml"
+    now = path
+    try:
+        folder.mkdir(exist_ok=True)
+        now = path.rename(path.with_name(f"{stem}-{token_hex(8)}.eml"))
+        _, digest_now = read_file(now)
+        if digest_now != digest:
+            left = (
+                f"  Another file has taken its name. That file is left as"
+                f" {printable(now.name)}. Run the program again to hand it in.\n"
+            )
+            return [left]
+        if reason is not None:
+            write_over(kept.with_suffix(".txt"), reason.encode())
+        if not now.is_symlink():
+            with suppress(OSError):
+                now.chmod(now.stat().st_mode & RIGHTS_OF_THE_OWNER)
+        now.replace(kept)
+    except OSError as error:
+        if not now.exists():
+            gone = "The file is no longer in the folder. Another run may have moved it."
+            return [f"  {gone}\n"]
+        saved = "The e-mail is saved. " if reason is None else ""
+        message = (
+            f"not moved to {folder.name}. {saved}The file is still in the folder, as"
+            f" {printable(now.name)}. Correct the fault, and run the program again."
+            f" {error}"
+        )
+        raise NotMovedError(message) from error
+    return []
+
+
+def read_email_file(content: bytes, digest: str) -> dict[str, object]:
+    if len(content) > MAX_REQUEST_BYTES:
         raise NotAcceptedError(TOO_LARGE)
-    content = path.read_bytes()
     try:
         return read_email(content, digest)
     except NotAcceptedError:
@@ -330,31 +383,33 @@ def hand_in(email: dict[str, object], port: int, key: str) -> SavedEmail:
     body = json.dumps(email).encode()
     if len(body) > MAX_REQUEST_BYTES:
         raise NotAcceptedError(TOO_LARGE)
-    with closing(
-        HTTPConnection("127.0.0.1", port, timeout=ANSWER_SECONDS),
-    ) as connection:
-        try:
-            connection.connect()
-        except ConnectionRefusedError:
-            message = (
-                f"No core service answers at 127.0.0.1:{port}. Start it, or name its"
-                " port with --port."
-            )
-            raise NoAnswerError(message) from None
-        connection.request(
-            "POST",
-            "/emails",
-            body,
-            {"Content-Type": "application/json", DELIVERY_KEY_HEADER: key},
+    try:
+        answer = asyncio.run(post(body, port, key))
+    except httpx2.ConnectError:
+        message = (
+            f"No core service answers at 127.0.0.1:{port}. Start it, or name its"
+            " port with --port."
         )
-        answer = connection.getresponse()
-        text = answer.read().decode(errors="replace")
-    message = f"The core service answered {answer.status}: {text}"
-    if answer.status in REFUSED:
+        raise NoAnswerError(message) from None
+    except TimeoutError:
+        message = (
+            f"The core service did not give its whole answer within {ANSWER_SECONDS}"
+            " seconds. The e-mail may be saved. Run the program again."
+        )
+        raise NoAnswerError(message) from None
+    except httpx2.HTTPError as error:
+        message = (
+            "The core service did not give its whole answer. The e-mail may be saved."
+            f" Run the program again. {error!r}"
+        )
+        raise NoAnswerError(message) from None
+    text = answer.content.decode(errors="replace")
+    message = f"The core service answered {answer.status_code}: {text}"
+    if answer.status_code in REFUSED:
         files = cast("list[object]", email["attachments"])
         too_many = len(files) > MAX_ATTACHMENTS
         raise NotAcceptedError(TOO_MANY_FILES if too_many else message)
-    if answer.status != HTTPStatus.ACCEPTED:
+    if answer.status_code != HTTPStatus.ACCEPTED:
         raise NoAnswerError(message)
     try:
         return SavedEmail.model_validate_json(text)
@@ -364,6 +419,18 @@ def hand_in(email: dict[str, object], port: int, key: str) -> SavedEmail:
             " port, and run the program again."
         )
         raise NoAnswerError(message) from None
+
+
+async def post(body: bytes, port: int, key: str) -> httpx2.Response:
+    async with (
+        asyncio.timeout(ANSWER_SECONDS),
+        httpx2.AsyncClient(timeout=None, trust_env=False) as client,
+    ):
+        return await client.post(
+            f"http://127.0.0.1:{port}/emails",
+            content=body,
+            headers={"Content-Type": "application/json", DELIVERY_KEY_HEADER: key},
+        )
 
 
 def lines_about(saved: SavedEmail) -> Iterator[str]:

@@ -8,6 +8,7 @@ lazy from collections.abc import Sequence
 import psycopg
 
 from invoice_approval.database import NO_ANSWER, transaction
+from invoice_approval.private_files import write_over
 
 EXIT_CODE_WHEN_STOPPED = 130
 
@@ -55,12 +56,7 @@ def export_next(folder: Path) -> str | None:
 
 
 def write_whole(path: Path, text: str) -> None:
-    unfinished = path.with_suffix(".unfinished")
-    with unfinished.open("w", encoding="utf-8") as file:
-        file.write(f"{text}\n")
-        file.flush()
-        os.fsync(file.fileno())
-    unfinished.replace(path)
+    write_over(path, f"{text}\n".encode())
     folder = os.open(path.parent, os.O_RDONLY)
     try:
         os.fsync(folder)

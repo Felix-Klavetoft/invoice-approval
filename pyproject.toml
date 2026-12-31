@@ -42,7 +42,7 @@ root_packages = ["invoice_approval", "integration", "simulated_foundry", "status
 name = "import-linter finds no module or package directly under invoice_approval without a layer"
 type = "layers"
 containers = ["invoice_approval"]
-layers = ["approval_page", "core_service | export | inbox | local_issuer | processing | sample_email | sample_invoices | status_agent", "live_mode | local_mode", "sign_in", "approval | status", "matching", "sources", "caller | emails | reading", "rules", "records", "confidence | database"]
+layers = ["approval_page", "core_service | export | inbox | local_issuer | processing | sample_email | sample_invoices | status_agent", "live_mode | local_mode", "sign_in", "approval | status", "matching", "sources", "caller | emails | reading", "rules", "records", "confidence | database | private_files"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]

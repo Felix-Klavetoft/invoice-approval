@@ -137,7 +137,7 @@ The model answered [48 questions about sample invoices](docs/status-agent.md#the
 1. Load [your suppliers and orders](docs/core-service.md), with the bank account that you have saved for each supplier.
 2. Save each e-mail as an `.eml` file in the folder `inbox`.
 3. Give the name of your own company with `--own-name`, so that it never counts as the supplier.
-4. Let a program that picks up the exported files go by the invoice's id, which is the name of the file. After a stop at the wrong moment, the export writes [the same file once more](docs/approval.md#the-export), with the same name and content.
+4. Let a program that picks up the exported files go by the invoice's id, which is the name of the file. After a stop at the wrong moment, the export writes [the same file once more](docs/approval.md#the-export), with the same name and content. Run that program as the same user as the export, because no other user can read the files.
 
 Read [What to expect today](#what-to-expect-today) first. There is no sign-in for real people on the approval page, so use it on one computer only.
 

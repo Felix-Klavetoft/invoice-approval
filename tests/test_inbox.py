@@ -1,3 +1,4 @@
+import asyncio
 import itertools
 import json
 import os
@@ -7,20 +8,24 @@ from base64 import b64decode, b64encode
 from email import message_from_bytes, message_from_string
 from email.message import EmailMessage
 from email.policy import default
+from hashlib import sha256
+from pathlib import Path
+from typing import IO, cast
 from uuid import uuid4
-lazy from collections.abc import Callable
-lazy from pathlib import Path
+lazy from collections.abc import AsyncIterator, Callable
 
 import pytest
 from starlette.requests import Request
-from starlette.responses import Response
+from starlette.responses import StreamingResponse
 lazy from starlette.types import Receive, Scope, Send
 
+from invoice_approval import inbox
 from invoice_approval.inbox import main, read_email, read_email_file
 from invoice_approval.records import NotAcceptedError
 from tests.foundry_stand_in import serve
 
 PDF = b"%PDF-1.7 invoice"
+INVOICE_ID = "018f0000-0000-7000-8000-000000000001"
 IN_THE_TEXT = f"""\
 From: Birch Paper <billing@birch.example>
 Message-ID: <1@birch.example>
@@ -143,14 +148,12 @@ def test_an_email_without_a_usable_id_gets_one_from_its_content(line: str) -> No
 def test_a_file_that_is_cut_off_is_not_accepted(
     last_part_left: str,
     line_end: str,
-    tmp_path: Path,
 ) -> None:
     left = IN_THE_TEXT[: IN_THE_TEXT.index(last_part_left) + len(last_part_left)]
-    path = tmp_path / "cut.eml"
-    path.write_bytes(left.replace("\n", line_end).encode())
+    content = left.replace("\n", line_end).encode()
 
     with pytest.raises(NotAcceptedError, match="Save the e-mail as a file once more"):
-        read_email_file(path, "digest")
+        read_email_file(content, "digest")
 
 
 @pytest.mark.parametrize(
@@ -176,13 +179,9 @@ def test_a_file_that_is_cut_off_is_not_accepted(
 )
 def test_a_file_that_is_not_a_complete_email_is_not_accepted(
     content: bytes,
-    tmp_path: Path,
 ) -> None:
-    path = tmp_path / "broken.eml"
-    path.write_bytes(content)
-
     with pytest.raises(NotAcceptedError, match="Save the e-mail as a file once more"):
-        read_email_file(path, "digest")
+        read_email_file(content, "digest")
 
 
 def with_a_long_type(kilobytes: int) -> bytes:
@@ -212,13 +211,9 @@ def with_long_types_in_all(count: int) -> bytes:
 )
 def test_an_email_with_too_much_text_in_its_headers_is_not_accepted(
     content: bytes,
-    tmp_path: Path,
 ) -> None:
-    path = tmp_path / "large.eml"
-    path.write_bytes(content)
-
     with pytest.raises(NotAcceptedError, match="too much text in the headers"):
-        read_email_file(path, "digest")
+        read_email_file(content, "digest")
 
 
 def with_parts_in_each_other(count: int) -> bytes:
@@ -250,13 +245,9 @@ def forwarded(message: EmailMessage, times: int) -> EmailMessage:
 )
 def test_an_email_with_too_many_parts_is_not_accepted(
     content: bytes,
-    tmp_path: Path,
 ) -> None:
-    path = tmp_path / "parts.eml"
-    path.write_bytes(content)
-
     with pytest.raises(NotAcceptedError, match="too many parts"):
-        read_email_file(path, "digest")
+        read_email_file(content, "digest")
 
 
 def with_parts_side_by_side(count: int) -> bytes:
@@ -353,12 +344,18 @@ def test_a_long_list_of_receivers_does_not_stop_an_email() -> None:
 class CoreStandIn:
     def __init__(self) -> None:
         self.taken: list[str] = []
+        self.message_ids: list[str] = []
         self.meanwhile: Callable[[], object] = lambda: None
         self.empty_answers = 0
+        self.refuses = False
+        self.slow_bytes = 0
+        self.breaks_off = False
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         email = await Request(scope, receive).json()
-        self.taken += [file["file_name"] for file in email["attachments"]]
+        names = [file["file_name"] for file in email["attachments"]]
+        self.taken += names
+        self.message_ids.append(email["message_id"])
         self.meanwhile()
         saved: dict[str, object] = {
             "id": str(uuid4()),
@@ -366,12 +363,33 @@ class CoreStandIn:
             "sender": email["sender"],
             "subject": email["subject"],
             "received_at": "2026-12-30T12:00:00Z",
-            "attachments": [],
+            "attachments": [
+                {
+                    "id": str(uuid4()),
+                    "id_in_email": "1",
+                    "file_name": name,
+                    "document_id": str(uuid4()),
+                    "not_accepted_because": None,
+                    "invoices": [{"id": INVOICE_ID, "state": "received"}],
+                }
+                for name in names
+            ],
         }
         is_empty = self.empty_answers > 0
         self.empty_answers -= 1
-        answer = Response(b"" if is_empty else json.dumps(saved), 202)
+        body = b"" if is_empty else json.dumps(saved).encode()
+        status = 409 if self.refuses else 202
+        answer = StreamingResponse(self.slowly(body), status)
         await answer(scope, receive, send)
+
+    async def slowly(self, body: bytes) -> AsyncIterator[bytes]:
+        for _ in range(self.slow_bytes):
+            yield b" "
+            await asyncio.sleep(0.05)
+        if self.breaks_off:
+            yield b"{"
+            raise ConnectionAbortedError
+        yield body
 
 
 def run_against(core: CoreStandIn, folder: Path) -> None:
@@ -440,6 +458,213 @@ def test_an_answer_that_cannot_be_read_does_not_stop_the_other_files(
     assert core.taken == ["first.pdf", "second.pdf"]
     assert files_under(tmp_path) == ["first.pdf"]
     assert capsys.readouterr().err.startswith("1.eml: left in the folder.")
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows does not replace a file that is open",
+)
+def test_an_email_replaced_while_it_is_read_never_gets_the_identity_of_another(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DELIVERY_KEY", "secret" * 6)
+    path = tmp_path / "new.eml"
+    first, second = (
+        b"From: billing@birch.example\nContent-Type: application/pdf\n"
+        b"Content-Disposition: attachment; filename=%s\n\n%%PDF-1.7\n" % name
+        for name in (b"first.pdf", b"second.pdf")
+    )
+    path.write_bytes(first)
+    (tmp_path / "saving").write_bytes(second)
+    core = CoreStandIn()
+    open_path = cast("Callable[..., IO[bytes]]", Path.open)
+
+    def open_and_replace(opened: Path, *how: object, **more: object) -> IO[bytes]:
+        file = open_path(opened, *how, **more)
+        if opened == path and (tmp_path / "saving").exists():
+            (tmp_path / "saving").replace(path)
+        return file
+
+    monkeypatch.setattr(Path, "open", open_and_replace)
+
+    run_against(core, tmp_path)
+    run_against(core, tmp_path)
+
+    assert core.taken == ["first.pdf", "second.pdf"]
+    assert core.message_ids == [
+        f"sha256:{sha256(content).hexdigest()}" for content in (first, second)
+    ]
+
+
+def in_the_way(target: Path, step: str, content: bytes) -> Path:
+    if step == "the folder":
+        target.write_bytes(b"")
+        return target
+    place = target / f"new-{sha256(content).hexdigest()[:16]}.eml"
+    place.mkdir(parents=True)
+    return place
+
+
+@pytest.mark.parametrize("step", ["the folder", "the last move"])
+@pytest.mark.parametrize("target", ["done", "not-accepted"])
+def test_a_file_that_cannot_be_moved_is_named_as_it_is_now(
+    target: str,
+    step: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("DELIVERY_KEY", "secret" * 6)
+    write_one(tmp_path / "new.eml", "first.pdf")
+    content = (tmp_path / "new.eml").read_bytes()
+    obstacle = in_the_way(tmp_path / target, step, content)
+    core = CoreStandIn()
+    core.refuses = target == "not-accepted"
+
+    for _ in range(3):
+        [before] = tmp_path.glob("*.eml")
+        with pytest.raises(SystemExit) as stop:
+            run_against(core, tmp_path)
+
+        [now] = tmp_path.glob("*.eml")
+        shown = capsys.readouterr()
+        assert stop.value.code == 1
+        assert f"{before.name}: not moved to {target}. " in shown.err
+        assert f"The file is still in the folder, as {now.name}. " in shown.err
+        assert ("The e-mail is saved. " in shown.err) == (target == "done")
+        assert (f"first.pdf: invoice {INVOICE_ID}" in shown.out) == (target == "done")
+        assert len(now.name) <= len("new-0123456789abcdef.eml")
+    obstacle.rename(tmp_path / "out of the way")
+    run_against(core, tmp_path)
+
+    kept = [path.suffix for path in (tmp_path / target).iterdir()]
+    assert list(tmp_path.glob("*.eml")) == []
+    assert sorted(kept) == ([".eml"] if target == "done" else [".eml", ".txt"])
+
+
+@pytest.mark.parametrize(
+    ("way", "message"),
+    [
+        ("never ends", "whole answer within 1 seconds. The e-mail may be saved. "),
+        (
+            "breaks off",
+            "whole answer. The e-mail may be saved. Run the program again. ",
+        ),
+    ],
+)
+def test_an_email_without_a_whole_answer_in_time_stays_in_the_folder(
+    way: str,
+    message: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("DELIVERY_KEY", "secret" * 6)
+    monkeypatch.setattr(inbox, "ANSWER_SECONDS", 1)
+    write_one(tmp_path / "new.eml", "first.pdf")
+    core = CoreStandIn()
+    core.slow_bytes = 60 if way == "never ends" else 0
+    core.breaks_off = way == "breaks off"
+
+    with pytest.raises(SystemExit) as stop:
+        run_against(core, tmp_path)
+
+    assert stop.value.code == 1
+    assert files_under(tmp_path) == ["first.pdf"]
+    shown = capsys.readouterr().err
+    assert (
+        f"new.eml: left in the folder. The core service did not give its {message}"
+        in shown
+    )
+
+
+def test_a_file_that_is_gone_after_it_was_handed_in_still_shows_its_invoice(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("DELIVERY_KEY", "secret" * 6)
+    path = tmp_path / "new.eml"
+    write_one(path, "first.pdf")
+    core = CoreStandIn()
+    core.meanwhile = path.unlink
+
+    run_against(core, tmp_path)
+
+    assert capsys.readouterr().out.splitlines() == [
+        "new.eml: handed in",
+        f"  first.pdf: invoice {INVOICE_ID}, received",
+        "  The file is no longer in the folder. Another run may have moved it.",
+    ]
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows has no such rights for a file",
+)
+def test_only_the_owner_can_read_what_the_program_has_moved(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DELIVERY_KEY", "secret" * 6)
+    write_one(tmp_path / "whole.eml", "first.pdf")
+    (tmp_path / "broken.eml").write_bytes(b"")
+    for path in tmp_path.iterdir():
+        path.chmod(0o644)
+
+    run_against(CoreStandIn(), tmp_path)
+
+    kept = [path for path in tmp_path.rglob("*") if path.is_file()]
+    assert sorted(path.suffix for path in kept) == [".eml", ".eml", ".txt"]
+    assert {path.stat().st_mode & 0o777 for path in kept} == {0o600}
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="Windows has no such rights for a folder, and root can read every folder",
+)
+@pytest.mark.parametrize(
+    ("rights", "expected"),
+    [
+        (0o300, (2, "{folder} cannot be read: Permission denied")),
+        (0o600, (1, "new.eml: left in the folder. [Errno 13] Permission denied")),
+    ],
+    ids=["no list of the files", "no file"],
+)
+def test_a_folder_that_cannot_be_read_gives_a_plain_message(
+    rights: int,
+    expected: tuple[int, str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("DELIVERY_KEY", "secret" * 6)
+    folder = tmp_path / "inbox"
+    folder.mkdir()
+    write_one(folder / "new.eml", "first.pdf")
+    folder.chmod(rights)
+
+    with pytest.raises(SystemExit) as stop:
+        main([str(folder)])
+    folder.chmod(0o700)
+
+    code, message = expected
+    assert stop.value.code == code
+    assert message.format(folder=folder) in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("port", ["0", "65536"])
+def test_a_port_that_does_not_exist_gives_a_plain_message(
+    port: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as stop:
+        main([str(tmp_path), "--port", port])
+
+    assert stop.value.code == 2
+    assert f"{port} is not a port from 1 to 65535" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("character", ["\N{EURO SIGN}", "\n", "å"])

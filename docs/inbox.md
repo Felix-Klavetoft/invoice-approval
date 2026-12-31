@@ -38,7 +38,9 @@ The program goes through the folder once. Run it again when there are new files.
 | The e-mail has more than 8 KB in one header that the program reads, or more than 256 KB in all of them, with those of its parts and of the e-mails attached to it | Nothing is saved. The file moves to `inbox/not-accepted`, beside a `.txt` file with the reason |
 | The e-mail has more than 1000 parts, or more than 25 levels of parts inside each other, with those of the e-mails attached to it | Nothing is saved. The file moves to `inbox/not-accepted`, beside a `.txt` file with the reason |
 | Another file is saved under the same name while the program hands in the first | The first is handed in, or not accepted, and is not moved, because the new file has replaced it. The new file is left in the folder under another name, which the program prints. Run the program again to hand it in |
-| The core service or its database does not answer, the core service refuses the delivery key, or the answer does not say what was saved | The file stays in the folder, and the program ends with exit code 1. Run it again |
+| The core service or its database does not answer, the whole answer has not come after 60 seconds, the core service refuses the delivery key, or the answer does not say what was saved | The file stays in the folder, and the program ends with exit code 1. Run it again |
+| The file cannot be moved, as when `done` is a file and not a folder | The program prints the id of each invoice that is saved, why the file was not moved, and the name that the file now has in the folder. It goes on with the next file, and ends with exit code 1. Correct the fault and run it again. Nothing is saved twice |
+| The folder cannot be read, or the port is not between 1 and 65535 | The program hands in nothing. It says what is wrong and ends with exit code 2 |
 | The setting `DELIVERY_KEY` is missing, is shorter than 32 characters or has characters that are not printable ASCII | The program hands in nothing. It says what is wrong with the setting and ends with exit code 2 |
 
 The program does not notice every file that was cut off. It notices a cut in the headers. In an e-mail that is in parts, as one with a text and an attached file is, it also notices a cut anywhere before the last boundary. An e-mail with only a text, or with one file as its whole body, does not say where it ends, so a cut in that body can pass.
@@ -46,6 +48,12 @@ The program does not notice every file that was cut off. It notices a cut in the
 The program has no limit for the number of lines, so a very large e-mail with millions of very short lines can take minutes. On a Linux virtual machine, 13 e-mails inside each other around 12 MB of empty lines took 78 and 80 seconds in two runs. The files after it wait that long. When the e-mail is saved or not accepted, its file moves and is not read again. When it stays in the folder, as when the core service does not answer, the next run reads it again.
 
 You can stop the program at any time and run it again. Ctrl-C ends it with exit code 130. An e-mail that was saved but not moved is handed in once more, and nothing new is saved.
+
+On macOS and Linux, only you can read the files that the program puts in `done` and `not-accepted`. When it cannot change the rights of a file, as when another user owns the file, it moves the file with the rights it has. When the file is a symbolic link, the program moves the link and does not change the rights of the file that it points to.
+
+`sample_email` and the inbox program write a new file under a random name that ends with `.unfinished`, and give it its real name when it is whole. A stop at the wrong moment can leave the `.unfinished` file in the folder or in `not-accepted`. No run reads it, so delete it when neither program is running.
+
+`sample_email` never writes over a file, also not one that is saved while it runs. For that it needs a disk with hard links. On another disk, such as one with exFAT, it writes nothing and says why. The inbox program does not need them.
 
 Anyone can write any sender in an e-mail. The service saves the sender and does not check it.
 

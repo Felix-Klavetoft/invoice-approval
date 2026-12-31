@@ -146,6 +146,6 @@ This command writes a file for each row that is not written yet, in a folder tha
 uv run --env-file .env python -m invoice_approval.export exports
 ```
 
-The file is named `<id>.json`, after the invoice. The program writes it as `<id>.unfinished`, renames it and then marks the row as written. If the program stops, run it again with the same folder. The next run writes the same content to the same name. A row that is marked is not written again, also not when you have moved the file or name another folder.
+The file is named `<id>.json`, after the invoice. The program writes it under a random name that ends with `.unfinished`, renames it and then marks the row as written. If the program stops, run it again with the same folder. The next run writes the same content to the same name. A stop at the wrong moment can leave the `.unfinished` file. No run reads it, so delete it when no export is running. A row that is marked is not written again, also not when you have moved the file or name another folder.
 
-The program runs on macOS and Linux.
+The program runs on macOS and Linux. Only the user who runs it can read the files, because each one holds a bank account. Run a program that picks up the files as the same user.

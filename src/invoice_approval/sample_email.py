@@ -5,6 +5,8 @@ from email.utils import make_msgid
 from pathlib import Path
 lazy from collections.abc import Sequence
 
+from invoice_approval.private_files import write_new
+
 
 def main(arguments: Sequence[str] | None = None) -> None:
     parser = ArgumentParser(
@@ -41,8 +43,7 @@ def write_email(email_file: Path, attached_files: Sequence[Path]) -> None:
             filename=path.name,
         )
     email_file.parent.mkdir(parents=True, exist_ok=True)
-    with email_file.open("xb") as file:
-        file.write(message.as_bytes())
+    write_new(email_file, message.as_bytes())
 
 
 if __name__ == "__main__":
