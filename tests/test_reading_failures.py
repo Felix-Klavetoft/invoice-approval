@@ -272,6 +272,28 @@ def test_the_command_writes_the_reading_or_says_what_to_do(
     assert "Send the invoice to a person." in str(stopped.value.code)
 
 
+def test_a_character_that_cannot_be_printed_is_written_as_its_escape(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    invoice, suppliers = tmp_path / "invoice.pdf", tmp_path / "suppliers.json"
+    invoice.write_bytes(draw("Total: 10.00"))
+    suppliers.write_text("[]", encoding="utf-8")
+    proposed = "€ 1\x9b2J\N{RIGHT-TO-LEFT OVERRIDE}\N{LANGUAGE TAG}\x7f"
+    number = {"row": 1, "text": proposed}
+    content = json.dumps(EMPTY_ANSWER | {"invoice_number": number})
+
+    with gateway_stand_in(lambda _: completion(content)) as stand_in:
+        monkeypatch.setenv("READING_GATEWAY_URL", stand_in.url)
+        monkeypatch.setenv("READING_GATEWAY_KEY", KEY)
+        main([str(invoice), "--suppliers", str(suppliers), "--own-name", "Us"])
+    written = capsys.readouterr().out
+
+    assert r'"€ 1\u009b2J\u202e\udb40\udc01\u007f"' in written
+    assert json.loads(written)["invoice_number"]["proposed"] == proposed
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no pthread_kill")
 def test_ctrl_c_stops_the_command_without_a_traceback(
     tmp_path: Path,

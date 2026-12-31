@@ -61,7 +61,7 @@ The image has 2 pixels for each point, and fewer when the longest side would be 
 | Status | When |
 | --- | --- |
 | 404 | The person may not see the invoice, or it does not exist. The two answers are the same. A page that the file does not have also gets 404, with another text |
-| 409 | The file cannot be drawn, with the reason in `detail`: it needs a password, is broken, is larger than 5 MiB, has more than 10 pages, or passes one of [the limits for time and memory](reading.md#when-nothing-is-read). `/file` still gives it |
+| 409 | The file cannot be drawn, with the reason in `detail`: it needs a password, is broken, is larger than 5 MiB, has more than 10 pages, says that the page has no area to show, or passes one of [the limits for time and memory](reading.md#when-nothing-is-read). `/file` still gives it |
 | 422 | `<number>` is less than 1 or not a whole number |
 
 Each page is drawn in a process of its own, which ends after 10 seconds. The service draws two pages at a time. More requests for pages wait for their turn, and other requests do not wait for them.

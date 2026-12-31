@@ -6,6 +6,7 @@ lazy from collections.abc import Sequence
 import uvicorn
 from pydantic import ValidationError
 
+from invoice_approval.approval_page.__main__ import read_port
 from simulated_foundry.contents import EVERY_FILE, NotUsableError, read_folder
 from simulated_foundry.mistakes import Mistake, MistakeKind, NotPlantedError
 from simulated_foundry.service import KEY, KEY_HEADER, Behavior, make_service
@@ -26,7 +27,7 @@ def main(arguments: Sequence[str] | None = None) -> None:
         type=Path,
         help="a folder that python -m invoice_approval.sample_invoices has written",
     )
-    parser.add_argument("--port", type=int, default=8020)
+    parser.add_argument("--port", type=read_port, default=8020)
     parser.add_argument(
         "--running-polls",
         type=_count,

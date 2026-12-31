@@ -86,6 +86,10 @@ class WhyNotRead(Enum):
         NextStep.SEND_TO_PERSON,
     )
     TOO_SLOW_TO_DRAW = "It took too long to draw the page.", NextStep.SEND_TO_PERSON
+    NOTHING_TO_DRAW = (
+        "The file says that the page has no area to show.",
+        NextStep.SEND_TO_PERSON,
+    )
     TOO_MUCH_MEMORY = (
         "The PDF needs too much memory to open.",
         NextStep.SEND_TO_PERSON,

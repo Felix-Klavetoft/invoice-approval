@@ -9,7 +9,7 @@ lazy from PIL import Image
 
 from invoice_approval.reading.page_drawing import picture_of
 from invoice_approval.reading.pdf_text import errors_of_the_file, run_within_limits
-from invoice_approval.reading.reader import WhyNotRead
+from invoice_approval.reading.reader import NotReadError, WhyNotRead
 lazy from invoice_approval.reading.pdf_text import PdfDocument
 
 PIXELS_PER_POINT = 2
@@ -47,6 +47,8 @@ def _view(document: PdfDocument, number: int) -> PageView | None:
     page = document[number - 1]
     left, bottom, *_ = page.get_bbox()
     width, height = page.get_size()
+    if not width or not height:
+        raise NotReadError(WhyNotRead.NOTHING_TO_DRAW)
     scale = min(PIXELS_PER_POINT, LONGEST_SIDE / max(width, height))
     kind, picture = next(
         (kind, picture)

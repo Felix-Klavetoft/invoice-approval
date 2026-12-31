@@ -6,7 +6,9 @@ This command writes 100 PDF invoices to the folder `samples`, with the suppliers
 uv run python -m invoice_approval.sample_invoices samples --count 100 --seed 1
 ```
 
-The folder must be new or empty. The command changes nothing in a folder that already holds files.
+The folder must be new or empty, and not the one that you are in. The command changes nothing in a folder that already holds files.
+
+It first writes the files to a folder of its own beside `samples`, whose name starts with `samples-unfinished-`. When all of them are written, that folder becomes `samples`, and takes the place of an empty folder with that name. If you press Ctrl-C before that, or the disk gets full, the command removes what it has written, and you can run it again. A command that is killed before that can leave the unfinished folder. You can run the command again, and delete that folder.
 
 | Path | What it holds |
 | --- | --- |

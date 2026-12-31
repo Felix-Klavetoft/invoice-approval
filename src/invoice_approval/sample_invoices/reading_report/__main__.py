@@ -105,6 +105,8 @@ def main(arguments: Sequence[str] | None = None) -> None:
         progress = Progress(Path(f"{options.report}.progress"), run)
         _read_the_rest(connected.reader, samples, progress)
         _write(options.report, samples, run, progress)
+    except BrokenPipeError:
+        raise
     except (OSError, SettingsError, SamplesError, ProgressError) as error:
         parser.error(str(error))
     except KeyboardInterrupt:

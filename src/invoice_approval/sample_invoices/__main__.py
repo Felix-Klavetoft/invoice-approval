@@ -34,7 +34,10 @@ def main(arguments: Sequence[str] | None = None) -> None:
     layouts = HELD_BACK_LAYOUTS if options.held_back else DEVELOPMENT_LAYOUTS
     kind = "held-back invoices" if options.held_back else "invoices"
     sample_set = make_sample_set(options.seed, options.count, layouts)
-    write_sample_set(sample_set, options.folder)
+    try:
+        write_sample_set(sample_set, options.folder)
+    except OSError as error:
+        sys.exit(f"The sample invoices are not written. {error}")
     sys.stdout.write(f"Wrote {options.count} {kind} to {options.folder}\n")
 
 

@@ -28,6 +28,8 @@ def main(arguments: Sequence[str] | None = None) -> None:
             sys.stdout.write(f"{name}: written\n")
     except psycopg.OperationalError as error:
         sys.exit(f"{NO_ANSWER} {error}")
+    except BrokenPipeError:
+        raise
     except OSError as error:
         sys.exit(f"The export stopped. Run it again. {error}")
     except KeyboardInterrupt:

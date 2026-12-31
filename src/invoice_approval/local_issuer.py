@@ -79,6 +79,8 @@ def sign(claims: dict[str, object], key: Path) -> str:
 def read_private_key(path: Path) -> RSAPrivateKey:
     try:
         key = load_pem_private_key(path.read_bytes(), password=None)
+    except OSError as error:
+        raise KeyFileError(str(error)) from error
     except ValueError, TypeError:
         key = None
     if isinstance(key, RSAPrivateKey):

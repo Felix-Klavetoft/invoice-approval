@@ -8,6 +8,7 @@ import pytest
 
 from invoice_approval.status_agent.agent import NOT_UNDERSTOOD
 from invoice_approval.status_agent.choice import read_choice
+from status_questions import __main__ as program
 from status_questions import report as report_file
 from status_questions.__main__ import main
 from status_questions.report import about_the_run, report
@@ -21,6 +22,7 @@ from status_questions.score import (
     ask,
     judge,
 )
+from tests.callers import ISSUER_KEY, private_pem
 from tests.gateway_stand_in import KEY
 from tests.test_status_agent import NOTHING, FixedCore, FixedModel, call
 
@@ -115,6 +117,25 @@ def test_a_file_without_a_private_key_gives_a_plain_message(
     assert "does not hold an RSA private key" in capsys.readouterr().err
 
 
+def test_an_address_that_is_none_is_named_with_its_option(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("READING_GATEWAY_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("READING_GATEWAY_KEY", KEY)
+    key = tmp_path / "private.pem"
+    key.write_bytes(private_pem(ISSUER_KEY))
+    report_path = str(tmp_path / "report.txt")
+
+    with pytest.raises(SystemExit) as stopped:
+        main([report_path, "--gateway", "none", "--key", str(key), "--url", "foo"])
+
+    assert stopped.value.code == 2
+    message = "--url: Value error, must be an address such as http://127.0.0.1:8000\n"
+    assert capsys.readouterr().err.endswith(message)
+
+
 def test_a_folder_that_is_missing_ends_the_program_before_any_question(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -129,6 +150,30 @@ def test_a_folder_that_is_missing_ends_the_program_before_any_question(
 
     assert stopped.value.code == 2
     assert f"{folder} is not a folder" in capsys.readouterr().err
+
+
+def test_a_report_that_cannot_be_saved_is_still_shown(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def has_them(_core: object) -> None:
+        pass
+
+    monkeypatch.setenv("READING_GATEWAY_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("READING_GATEWAY_KEY", KEY)
+    monkeypatch.setattr(program, "QUESTIONS", ())
+    monkeypatch.setattr(program, "require_the_sample_invoices", has_them)
+    key = tmp_path / "private.pem"
+    key.write_bytes(private_pem(ISSUER_KEY))
+
+    with pytest.raises(SystemExit) as stopped:
+        main([str(tmp_path), "--gateway", "none", "--key", str(key)])
+
+    reason = str(stopped.value)
+    assert reason.startswith("The report is shown but not saved. [")
+    assert str(tmp_path) in reason
+    assert "Right: 0 of 0" in capsys.readouterr().out
 
 
 def test_the_report_counts_each_set_apart_and_lists_only_the_wrong_answers() -> None:

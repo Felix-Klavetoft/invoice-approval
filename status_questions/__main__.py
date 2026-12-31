@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 lazy from collections.abc import Sequence
 
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
 from invoice_approval.local_issuer import USERS, KeyFileError, claims_of, sign
 from invoice_approval.reading.gateway import Gateway, GatewaySettings
@@ -60,6 +60,9 @@ def main(arguments: Sequence[str] | None = None) -> None:
         }
     except (OSError, KeyFileError, SettingsError) as error:
         parser.error(str(error))
+    except ValidationError as error:
+        [problem] = error.errors(include_input=False)
+        parser.error(f"--url: {problem['msg']}")
     model = Gateway(settings.model_copy(update={"seconds": MODEL_SECONDS}))
     today = datetime.now(UTC).date()
     sets = {KNOWN_SET: QUESTIONS}
@@ -84,7 +87,11 @@ def main(arguments: Sequence[str] | None = None) -> None:
             settings.model,
         ),
     )
-    options.report.write_text(text, encoding="utf-8")
+    try:
+        options.report.write_text(text, encoding="utf-8")
+    except OSError as error:
+        sys.stdout.write(text)
+        sys.exit(f"The report is shown but not saved. {error}")
     sys.stdout.write(text)
 
 

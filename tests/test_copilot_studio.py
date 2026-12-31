@@ -33,6 +33,17 @@ def test_the_saved_files_are_the_ones_the_program_writes(tmp_path: Path) -> None
     assert texts_in(AGENT) == texts_in(tmp_path)
 
 
+def test_a_folder_that_cannot_be_used_is_named(tmp_path: Path) -> None:
+    (tmp_path / "file").write_text("mine", encoding="utf-8")
+
+    with pytest.raises(SystemExit) as stopped:
+        main([str(tmp_path / "file" / "agent")])
+
+    reason = str(stopped.value)
+    assert reason.startswith("Not all the files are written. [")
+    assert str(tmp_path / "file") in reason
+
+
 def test_the_agent_has_the_instructions_and_todays_date() -> None:
     assert read("agent.mcs.yml")["instructions"] == f"{INSTRUCTIONS}\n{TODAY}\n"
 

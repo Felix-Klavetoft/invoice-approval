@@ -29,6 +29,8 @@ This command reads one PDF and writes each value with its place on the page as J
 
 The page decides, and the model's answer has to agree with it. A value that the page does not show at the right label, or shows in two ways, is written as missing, with the reason. The tax, the total and the currency are found only when the amounts add up with the line items. A name that you give with `--own-name` is never given as the supplier. If the file cannot be read or the gateway does not answer, the command says why, and if the invoice should go to a person, be tried again, or if the settings are wrong.
 
+What the model proposed for a missing value can hold any character. One that cannot be printed is written as its JSON escape, such as `\u202e`.
+
 Each found value has a `confidence`: `high`, `medium` or `low`. It says which checks the value has passed, and not what the model thinks of its own answer. [matching.md](matching.md#the-confidence-of-a-value) has the levels. The command does not notice hidden text, so do not trust a reading without looking at the page. [Check a PDF file](document-check.md#check-a-pdf-file) looks for hidden text.
 
 ## What the local reader does

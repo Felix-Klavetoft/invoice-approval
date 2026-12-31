@@ -489,3 +489,14 @@ def test_a_folder_without_values_to_answer_with_stops_the_start(tmp_path: Path) 
         with pytest.raises(SystemExit) as stopped:
             main([str(tmp_path / folder)])
         assert stopped.value.code == 2
+
+
+def test_a_port_that_does_not_exist_is_named(
+    folder: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        main([str(folder), "--port", "99999"])
+
+    assert stopped.value.code == 2
+    assert "99999 is not a port from 1 to 65535" in capsys.readouterr().err

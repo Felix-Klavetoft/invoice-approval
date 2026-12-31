@@ -1,15 +1,18 @@
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from importlib import import_module
 from itertools import combinations, cycle, islice
 from multiprocessing import get_context
+from pathlib import Path
 from typing import Any
-lazy from pathlib import Path
+lazy from collections.abc import Callable, Sequence
 
 import pytest
 from pydantic import TypeAdapter
 
+from invoice_approval.sample_invoices import special_cases
 from invoice_approval.sample_invoices.__main__ import main
 from invoice_approval.sample_invoices.answers import (
     InvoiceAnswers,
@@ -292,3 +295,124 @@ def test_a_shortened_option_does_not_give_held_back_invoices(tmp_path: Path) -> 
 
     assert stopped.value.code == 2
     assert not folder.exists()
+
+
+@pytest.mark.parametrize("there", [[], ["samples"]], ids=["new", "empty"])
+@pytest.mark.parametrize(
+    ("fault", "message"),
+    [
+        (KeyboardInterrupt(), ""),
+        (
+            OSError(28, "No space left on device"),
+            "The sample invoices are not written. [Errno 28] No space left on device",
+        ),
+    ],
+    ids=["ctrl-c", "full disk"],
+)
+def test_a_run_that_stops_halfway_leaves_nothing_and_can_be_run_again(
+    fault: BaseException,
+    message: str,
+    there: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    folder = tmp_path / "samples"
+    for name in there:
+        (tmp_path / name).mkdir()
+    command = [str(folder), "--count", "3", "--seed", "1"]
+    write = Path.write_bytes
+
+    def stop_at_the_second(path: Path, content: bytes) -> int:
+        if path.name == "0002.pdf":
+            raise fault
+        return write(path, content)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "write_bytes", stop_at_the_second)
+        with pytest.raises((KeyboardInterrupt, SystemExit)) as stopped:
+            main(command)
+
+    assert str(stopped.value) == message
+    assert [path.name for path in tmp_path.rglob("*")] == there
+    main(command)
+    assert len(read_answers(folder)) == 3
+    assert {path.name for path in folder.iterdir()} == {
+        "suppliers.json",
+        "purchase_orders.json",
+        "invoices",
+        "answers",
+    }
+
+
+@pytest.mark.parametrize("moves", range(5))
+def test_a_stop_after_any_move_leaves_a_folder_that_is_whole_or_can_be_used(
+    moves: int,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    folder = tmp_path / "samples"
+    folder.mkdir(mode=0o700)
+    mode = folder.stat().st_mode
+    command = [str(folder), "--count", "1", "--seed", "1"]
+    move = Path.rename
+    moved: list[Path] = []
+
+    def stop_after_the_moves(path: Path, target: Path) -> Path:
+        if len(moved) == moves:
+            raise KeyboardInterrupt
+        moved.append(target)
+        return move(path, target)
+
+    with monkeypatch.context() as patched, suppress(KeyboardInterrupt):
+        patched.setattr(Path, "rename", stop_after_the_moves)
+        main(command)
+    if not (folder / "suppliers.json").exists():
+        main(command)
+
+    assert [path.name for path in tmp_path.iterdir()] == ["samples"]
+    assert len(list(folder.iterdir())) == 4
+    assert folder.stat().st_mode == mode
+
+
+def test_the_folder_that_you_are_in_is_not_replaced(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.raises(SystemExit) as stopped:
+        main([".", "--count", "1", "--seed", "1"])
+
+    assert stopped.value.code == 2
+    message = ". is the folder that you are in. Give a new folder inside it"
+    assert message in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("program", "options"),
+    [(main, ["--count", "1", "--seed", "1"]), (special_cases.main, [])],
+    ids=["sample invoices", "special cases"],
+)
+def test_a_folder_that_cannot_be_used_is_named(
+    program: Callable[[Sequence[str]], None],
+    options: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def refuse(path: Path) -> None:
+        raise PermissionError(13, "Permission denied", path.name)
+
+    (tmp_path / "file").write_text("mine", encoding="utf-8")
+    with pytest.raises(SystemExit) as not_written:
+        program([str(tmp_path / "file" / "samples"), *options])
+    monkeypatch.setattr(Path, "iterdir", refuse)
+    with pytest.raises(SystemExit) as not_opened:
+        program([str(tmp_path), *options])
+
+    reason = str(not_written.value)
+    assert reason.startswith("The sample invoices are not written. [")
+    assert str(tmp_path / "file") in reason
+    assert not_opened.value.code == 2
+    assert f"Permission denied: '{tmp_path.name}'" in capsys.readouterr().err

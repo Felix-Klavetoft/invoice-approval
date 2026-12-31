@@ -1,5 +1,7 @@
 import re
 from enum import Enum, auto
+from functools import cache
+from itertools import islice
 from typing import NamedTuple
 lazy from collections.abc import Collection
 
@@ -34,6 +36,22 @@ class Mention(NamedTuple):
         return begins_a_word and END_OF_A_NAME.match(text, self.end) is not None
 
 
+class LabelsOnThePage:
+    def __init__(self, document: Document) -> None:
+        self.read = cache(read_label)
+        parts = [self.read(each.text) for each in document.segments]
+        self.name_a_supplier = any(
+            part and part.label is Label.SUPPLIER for part in parts
+        )
+        others = (
+            each for each in document.segments if not self.is_label_or_title(each)
+        )
+        self.first_two_others = tuple(islice(others, 2))
+
+    def is_label_or_title(self, segment: Segment) -> bool:
+        return bool(self.read(segment.text) or TITLE.search(segment.text))
+
+
 def find_sender(
     companies: Companies,
     document: Document,
@@ -47,8 +65,9 @@ def find_sender(
     names = {mention.name for mention in mentions}
     if len(names) > 1:
         return CONTRADICTION
+    labels = LabelsOnThePage(document)
     roles = [
-        (_role_of(mention, document, table_rows), mention)
+        (_role_of(mention, document, table_rows, labels), mention)
         for mention in mentions
         if mention.stands_alone
     ]
@@ -101,25 +120,32 @@ def _role_of(
     mention: Mention,
     document: Document,
     table_rows: Collection[int],
+    labels: LabelsOnThePage,
 ) -> Role:
     segment = mention.segment
     if before := segment.text[: mention.start].strip():
         party = classify(before)
     else:
-        party = _party_at(document.left_of(segment)) or _party_at(
+        party = _party_at(document.left_of(segment), labels) or _party_at(
             _next_above(segment, document),
+            labels,
         )
-        if party is None and _is_in_the_customers_column(segment, document, table_rows):
+        if party is None and _is_in_the_customers_column(
+            segment,
+            document,
+            table_rows,
+            labels,
+        ):
             party = Label.CUSTOMER
-        if party is None and _is_the_first_name(segment, document):
+        if party is None and _is_the_first_name(segment, document, labels):
             party = Label.SUPPLIER
     if party is Label.CUSTOMER:
         return Role.CUSTOMER
     return Role.SENDER if party is Label.SUPPLIER else Role.OTHER
 
 
-def _party_at(segment: Segment | None) -> Label | None:
-    part = read_label(segment.text) if segment else None
+def _party_at(segment: Segment | None, labels: LabelsOnThePage) -> Label | None:
+    part = labels.read(segment.text) if segment else None
     if part is None or part.value_start is not None or part.label not in PARTIES:
         return None
     return part.label
@@ -141,6 +167,7 @@ def _is_in_the_customers_column(
     segment: Segment,
     document: Document,
     table_rows: Collection[int],
+    labels: LabelsOnThePage,
 ) -> bool:
     for number in range(segment.row - 1, 0, -1):
         row = document.rows[number - 1]
@@ -148,7 +175,7 @@ def _is_in_the_customers_column(
             return False
         next_label = float("inf")
         for other in reversed(row):
-            part = read_label(other.text)
+            part = labels.read(other.text)
             if part is None:
                 continue
             left = other.place.left
@@ -161,21 +188,19 @@ def _is_in_the_customers_column(
     return False
 
 
-def _is_the_first_name(segment: Segment, document: Document) -> bool:
-    parts = [read_label(each.text) for each in document.segments]
-    if any(part and part.label is Label.SUPPLIER for part in parts):
+def _is_the_first_name(
+    segment: Segment,
+    document: Document,
+    labels: LabelsOnThePage,
+) -> bool:
+    if labels.name_a_supplier or any(
+        other.row <= segment.row and other != segment
+        for other in labels.first_two_others
+    ):
         return False
-    before = [each for row in document.rows[: segment.row] for each in row]
-    below = [
-        each
+    return all(
+        labels.is_label_or_title(each) or re.search(r"\d", each.text)
         for row in document.rows[segment.row : segment.row + 1]
         for each in row
         if document.above(each) == segment
-    ]
-    return all(_is_label_or_title(each) for each in before if each != segment) and all(
-        _is_label_or_title(each) or re.search(r"\d", each.text) for each in below
     )
-
-
-def _is_label_or_title(segment: Segment) -> bool:
-    return bool(read_label(segment.text) or TITLE.search(segment.text))

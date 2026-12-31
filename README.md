@@ -57,7 +57,7 @@ You need macOS or Linux, [uv](https://docs.astral.sh/uv/), [Docker](https://docs
    scripts/start.sh
    ```
 
-   It makes passwords and keys, 100 sample invoices, and a database with their suppliers and orders. It is done when it prints `Ready`. Everything answers only on this computer.
+   It makes passwords and keys, 100 sample invoices, and a database with their suppliers and orders. It is done when it prints `Ready`. Everything answers only on this computer. If one of its programs stops later, it shows the last lines from that program and stops the rest.
 
 2. In another terminal, in the same folder, put an e-mail with two invoices in the inbox, and hand it in:
 

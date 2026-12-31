@@ -2,7 +2,7 @@
 
 The core service holds the suppliers, the purchase orders and the invoices in PostgreSQL. It checks who calls: a person needs a token with the right to do what they ask, and a program that hands in e-mails needs the delivery key. Started as below, it is in local mode. Test users then sign in with tokens that you make yourself, and it answers only on this computer. Do not open local mode to a network. The program does not stop you: uvicorn's `--host` decides which address it answers on, and the commands here leave it out.
 
-`scripts/start.sh` in [the README](../README.md#try-it) does steps 1 to 3 for you, and loads the suppliers and orders of the sample invoices. Follow these steps to run the parts yourself. You need [uv](https://docs.astral.sh/uv/), Docker with Compose, `openssl`, and `curl` 7.82 or later.
+`scripts/start.sh` in [the README](../README.md#try-it) does steps 1 to 3 for you, and loads the suppliers and orders of the sample invoices. If you have changed one of them, the next start leaves your change as it is. Follow these steps to run the parts yourself. You need [uv](https://docs.astral.sh/uv/), Docker with Compose, `openssl`, and `curl` 7.82 or later.
 
 1. Make the settings files, each with a new password or key. A second run changes nothing:
 
@@ -38,7 +38,7 @@ The core service holds the suppliers, the purchase orders and the invoices in Po
 
    Other users of the same computer can see the token in the process list for a moment, until curl has hidden it.
 
-   The answer is the saved supplier, with its `id` and `version`. The same command again changes nothing. With another bank account, the version goes up to 2.
+   The answer is the saved supplier, with its `id` and `version`. The same command again changes nothing. With another bank account, the version goes up to 2. Send it to `/suppliers?keep_saved=true` to add the supplier only if it is new. A supplier that is already saved is then left as it is, and the answer shows it as it is saved.
 
 6. Load a purchase order from that supplier:
 
@@ -46,7 +46,7 @@ The core service holds the suppliers, the purchase orders and the invoices in Po
    curl http://127.0.0.1:8000/purchase-orders --oauth2-bearer "$TOKEN" --json '{"order_number": "PO-1", "supplier_number": "S-1", "currency": "GBP", "lines": [{"line_number": 1, "description": "Copy paper A4", "quantity": "10", "unit_price": "4.50"}]}'
    ```
 
-   Quantities and prices are sent as text, so that they stay exact. An order can also have `responsible`, the id of the person who is responsible for its invoices. Load the order again with another one, and the invoices that wait for a person follow. An order has at most 1000 lines, and so has [a correction](approval.md#correcting).
+   Quantities and prices are sent as text, so that they stay exact. An order can also have `responsible`, the id of the person who is responsible for its invoices. Load the order again with another one, and the invoices that wait for a person follow. `/purchase-orders?keep_saved=true` leaves an order that is already saved as it is, with its lines. An order has at most 1000 lines, and so has [a correction](approval.md#correcting).
 
    A request that waits more than 5 seconds for an order or an invoice that somebody else is changing gets 503. Send it again.
 

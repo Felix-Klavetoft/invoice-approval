@@ -154,17 +154,22 @@ class Invoice(Record):
     history: tuple[Change, ...]
 
 
-def load_supplier(connection: psycopg.Connection, supplier: Supplier) -> SavedSupplier:
+def load_supplier(
+    connection: psycopg.Connection,
+    supplier: Supplier,
+    *,
+    keep_saved: bool = False,
+) -> SavedSupplier:
     connection.execute(
         """
         INSERT INTO suppliers (supplier_number, name, bank_account)
         VALUES (%(supplier_number)s, %(name)s, %(bank_account)s)
         ON CONFLICT (supplier_number) DO UPDATE
         SET name = excluded.name, bank_account = excluded.bank_account
-        WHERE (suppliers.name, suppliers.bank_account)
+        WHERE NOT %(keep_saved)s AND (suppliers.name, suppliers.bank_account)
             IS DISTINCT FROM (excluded.name, excluded.bank_account)
         """,
-        supplier.model_dump(),
+        supplier.model_dump() | {"keep_saved": keep_saved},
     )
     [saved] = connection.cursor(row_factory=class_row(SavedSupplier)).execute(
         """
@@ -179,6 +184,8 @@ def load_supplier(connection: psycopg.Connection, supplier: Supplier) -> SavedSu
 def load_purchase_order(
     connection: psycopg.Connection,
     order: PurchaseOrder,
+    *,
+    keep_saved: bool = False,
 ) -> SavedPurchaseOrder:
     require_read_committed(connection)
     scalars = connection.cursor(row_factory=scalar_row)
@@ -190,7 +197,7 @@ def load_purchase_order(
         message = f"There is no supplier {order.supplier_number}. Load it first."
         raise NotAcceptedError(message)
     lock_with_waiting_invoices(connection, order.order_number)
-    connection.execute(
+    written = scalars.execute(
         """
         INSERT INTO purchase_orders AS saved
             (order_number, supplier_id, currency, responsible)
@@ -198,16 +205,25 @@ def load_purchase_order(
         ON CONFLICT (order_number) DO UPDATE
         SET supplier_id = excluded.supplier_id, currency = excluded.currency,
             responsible = excluded.responsible
-        WHERE (saved.supplier_id, saved.currency, saved.responsible)
+        WHERE NOT %s AND (saved.supplier_id, saved.currency, saved.responsible)
             IS DISTINCT FROM
             (excluded.supplier_id, excluded.currency, excluded.responsible)
+        RETURNING id
         """,
-        [order.order_number, supplier_id, order.currency, order.responsible],
-    )
+        [
+            order.order_number,
+            supplier_id,
+            order.currency,
+            order.responsible,
+            keep_saved,
+        ],
+    ).fetchone()
     [order_id] = scalars.execute(
         "SELECT id FROM purchase_orders WHERE order_number = %s",
         [order.order_number],
     )
+    if keep_saved and written is None:
+        return read_purchase_order(connection, order_id)
     used: dict[int, Decimal] = dict(
         connection.execute(
             """

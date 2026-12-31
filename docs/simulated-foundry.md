@@ -71,7 +71,7 @@ A body over 200 MB gets 413, without Microsoft's error form. The program answers
 
 | Option | What it does |
 | --- | --- |
-| `--port N` | The port at 127.0.0.1, 8020 by default |
+| `--port N` | The port at 127.0.0.1, from 1 to 65535 and 8020 by default |
 | `--running-polls N` | The first N `GET` calls for each result get `Running`. The default is 1 |
 | `--too-many-requests N` | The first N `POST` calls and the first N `GET` calls after the start get 429 with `Retry-After: 1`. Calls with a wrong key do not count |
 | `--fail` | Each analysis ends with the status `Failed` and the error `InternalServerError` |

@@ -19,6 +19,7 @@ done
 
 logs=$(mktemp -d)
 programs=()
+names=()
 database_started=
 stop() {
 	trap - EXIT INT TERM
@@ -37,6 +38,7 @@ start() {
 	shift 2
 	uv run "$@" > "$logs/$name" 2>&1 &
 	programs+=("$!")
+	names+=("$name")
 	until grep -q "$ready" "$logs/$name"; do
 		kill -0 "$!" 2> /dev/null || {
 			cat "$logs/$name" >&2
@@ -47,17 +49,25 @@ start() {
 }
 
 scripts/make-settings.sh
-if [ ! -d samples ]; then
-	rm -rf samples.unfinished
-	uv run python -m invoice_approval.sample_invoices samples.unfinished --count 100 --seed 1
-	mv samples.unfinished samples
-fi
+[ -d samples ] || uv run python -m invoice_approval.sample_invoices samples --count 100 --seed 1
+[ -f samples/invoices/0041.pdf ] || fail "the folder samples does not hold the 100 sample invoices. Move or delete it, and run this again"
 [ -n "$(docker compose ps --status running --quiet database)" ] || database_started=yes
 docker compose up --detach --wait || fail "the database did not start. If another program uses its port, write another port as PGPORT in .env, and run this again"
 start "The core service" "Uvicorn running" --env-file .env --env-file .env.delivery uvicorn --factory invoice_approval.core_service:start --host 127.0.0.1 --port 8000
-scripts/load-samples.sh samples || fail "the suppliers and orders could not be loaded, and the line above says why. If the database is from other settings or other sample invoices, delete it and every invoice in it with: docker compose down --volumes"
+scripts/load-samples.sh samples --keep-saved || {
+	! grep -q "password authentication failed" "$logs/The core service" ||
+		fail "the database has another password than .env, because it was made with other settings. Put those settings back, or delete the database and every invoice in it with: docker compose down --volumes"
+	fail "the suppliers and orders could not be loaded. See the lines above"
+}
 start "The simulated reader" "Uvicorn running" python -m simulated_foundry samples --port 8020 --mistake 0041.pdf LineItems.2.UnitPrice.Amount missing-value
 start "The approval page" "Uvicorn running" python -m invoice_approval.approval_page
 echo "Ready. The approval page is at http://127.0.0.1:8010"
 echo "Press Ctrl-C to stop. The invoices are kept."
-wait
+while sleep 1; do
+	for i in "${!programs[@]}"; do
+		kill -0 "${programs[i]}" 2> /dev/null || {
+			tail -n 20 "$logs/${names[i]}" >&2
+			fail "${names[i]} has stopped, and the lines above are the last that it wrote. Run this again to start everything"
+		}
+	done
+done

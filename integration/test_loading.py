@@ -5,6 +5,7 @@ import pytest
 lazy import psycopg
 lazy from fastapi.testclient import TestClient
 
+from integration.test_matching import work_while
 from invoice_approval.records import (
     PurchaseOrder,
     Supplier,
@@ -217,3 +218,55 @@ def test_the_service_says_so_when_the_database_does_not_answer(
     assert answer.status_code == 503
     assert answer.json() == {"detail": "The database does not answer."}
     assert "password authentication failed" in caplog.text
+
+
+def test_a_load_that_keeps_saved_records_adds_the_new_and_leaves_the_rest(
+    vera: TestClient,
+    admin: psycopg.Connection,
+) -> None:
+    keep = {"keep_saved": True}
+    mine = vera.post("/suppliers", json=supplier("S-11", "GB00 MINE")).json()
+    my_order = order("PO-11", "S-11", line(1, quantity="7"))
+    mine_too = vera.post("/purchase-orders", json=my_order).json()
+    sample = order("PO-11", "S-11", line(1), line(2)) | {"responsible": str(VERA)}
+
+    kept = vera.post("/suppliers", params=keep, json=supplier("S-11"))
+    kept_order = vera.post("/purchase-orders", params=keep, json=sample)
+    new = vera.post("/suppliers", params=keep, json=supplier("S-12"))
+    new_order = sample | {
+        "order_number": "PO-12",
+        "supplier_number": "S-12",
+        "lines": [line(1), line(2)],
+    }
+    added = vera.post("/purchase-orders", params=keep, json=new_order)
+
+    assert [kept.json(), kept_order.json()] == [mine, mine_too]
+    assert len(changes_of(admin, "suppliers", mine["id"])) == 1
+    assert len(changes_of(admin, "purchase_orders", mine_too["id"])) == 1
+    assert new.json() == new.json() | supplier("S-12")
+    assert added.json() == added.json() | new_order
+
+
+def test_a_load_that_keeps_saved_records_leaves_what_is_saved_while_it_runs(
+    admin: psycopg.Connection,
+) -> None:
+    mine = Supplier.model_validate(supplier("S-13", "GB00 MINE"))
+    my_order = PurchaseOrder.model_validate(order("PO-13", "S-13", line(1)))
+    sample = Supplier.model_validate(supplier("S-13"))
+    lines = (line(1, quantity="7"), line(2))
+    sample_order = PurchaseOrder.model_validate(order("PO-13", "S-13", *lines))
+
+    kept = work_while(
+        lambda first: load_supplier(first, mine),
+        lambda second: load_supplier(second, sample, keep_saved=True),
+        admin,
+    )
+    kept_order = work_while(
+        lambda first: load_purchase_order(first, my_order),
+        lambda second: load_purchase_order(second, sample_order, keep_saved=True),
+        admin,
+    )
+
+    assert [kept.version, kept.bank_account] == [1, "GB00 MINE"]
+    assert [kept_order.version, len(kept_order.lines)] == [1, 1]
+    assert kept_order.lines[0].quantity == my_order.lines[0].quantity

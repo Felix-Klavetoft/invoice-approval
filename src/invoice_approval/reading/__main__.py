@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 from argparse import ArgumentParser
@@ -67,7 +68,14 @@ def main(arguments: Sequence[str] | None = None) -> None:
         sys.stderr.write("Stopped.\n")
         sys.exit(EXIT_CODE_WHEN_STOPPED)
     written = READING.dump_json(reading, indent=2, exclude_none=True)
-    sys.stdout.write(written.decode() + "\n")
+    sys.stdout.write(escape(written.decode()) + "\n")
+
+
+def escape(text: str) -> str:
+    return "".join(
+        mark if mark.isprintable() or mark == "\n" else json.dumps(mark)[1:-1]
+        for mark in text
+    )
 
 
 if __name__ == "__main__":

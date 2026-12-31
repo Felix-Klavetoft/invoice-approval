@@ -871,6 +871,38 @@ def test_a_file_that_cannot_be_checked_goes_to_no_person_until_it_is_checked(
     assert reasons_of(vera, arrived.id) == NOTHING_READ | {"reader_did_not_answer"}
 
 
+def test_a_page_with_its_crop_box_outside_it_goes_to_a_person_at_once(
+    delivery: TestClient,
+    vera: TestClient,
+) -> None:
+    invoice = an_invoice(61054)
+    order = model.PurchaseOrder(
+        invoice.order_number,
+        SUPPLIER.number,
+        invoice.date,
+        invoice.currency,
+        invoice.lines,
+    )
+    load_orders((SUPPLIER,), (order,))
+    outside = b"/CropBox [ 1000 1000 1200 1200 ] /MediaBox"
+    pdf = drawn(invoice).replace(b"/MediaBox", outside)
+    sent = delivery.post("/emails", json=email(("outside.pdf", pdf)))
+    [[invoice_id]] = invoice_ids(sent)
+
+    outcome = process_next(PerfectReader(invoice), OWN_NAMES)
+
+    assert outcome is not None
+    assert not outcome.is_put_off
+    assert states_of(vera, invoice_id) == ["received", "read", "waiting_for_person"]
+    assert reasons_of(vera, invoice_id) == {
+        "document_not_checked",
+        "bank_account_not_known",
+    }
+    page = vera.get(f"/invoices/{invoice_id}/pages/1")
+    assert page.status_code == 409
+    assert "The file says that the page has no area to show." in page.json()["detail"]
+
+
 def test_a_credit_note_whose_check_never_finishes_can_only_be_rejected(
     delivery: TestClient,
     vera: TestClient,

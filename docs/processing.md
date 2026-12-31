@@ -12,7 +12,7 @@ This program takes each invoice that has been handed in, checks its PDF file, re
    scripts/load-samples.sh samples
    ```
 
-   It loads them only in a core service at `http://127.0.0.1:8000`.
+   It loads them only in a core service at `http://127.0.0.1:8000`. If you have changed a supplier or an order that has a number from the samples, this command sends the sample again, which can undo your change. Add `--keep-saved`, as `scripts/start.sh` does, to add only what is new. The command then says how many of the saved ones differ from the samples.
 
 2. [Hand in an e-mail](inbox.md) with sample invoices.
 
@@ -91,7 +91,7 @@ If the check does not finish in the tenth try either, the invoice goes to a pers
 | Exit code | Meaning |
 | --- | --- |
 | 0 | The program has gone through the queue, and no invoice is left or this run put none off. If some are left, it says how many and when the next can be tried. Another program may be working on them, an earlier run may have put them off or been killed, or they have just arrived |
-| 1 | This run put an invoice off, and invoices are left. Or it stopped because a setting of the reader is wrong or the database does not answer |
+| 1 | This run put an invoice off, and invoices are left. Or it stopped because a setting of the reader is wrong, the database does not answer, or the program that read its output has closed it, as `head` does. Each outcome is saved before its line is printed |
 | 2 | An option or a setting of the reader is missing or is not valid. No invoice was taken |
 | 130 | Somebody stopped the program with Ctrl-C or SIGTERM |
 

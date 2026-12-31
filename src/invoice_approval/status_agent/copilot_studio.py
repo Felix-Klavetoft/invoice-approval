@@ -41,8 +41,11 @@ def main(arguments: Sequence[str] | None = None) -> None:
     folder: Path = parser.parse_args(arguments).folder
     for name, content in agent_files().items():
         path = folder / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(to_yaml(content), encoding="utf-8", newline="\n")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(to_yaml(content), encoding="utf-8", newline="\n")
+        except OSError as error:
+            sys.exit(f"Not all the files are written. {error}")
         sys.stdout.write(f"{path}\n")
 
 

@@ -203,6 +203,17 @@ def test_a_file_that_cannot_be_drawn_says_why(pdf: bytes, why: WhyNotRead) -> No
     assert stopped.value.why is why
 
 
+def test_a_page_with_its_crop_box_outside_it_says_that_it_shows_nothing() -> None:
+    def cropped(canvas: PdfCanvas) -> None:
+        canvas.setCropBox((1000, 1000, 1200, 1200))
+        black_box(canvas)
+
+    with pytest.raises(NotReadError) as stopped:
+        view_page(file_with(cropped), 1)
+
+    assert "The file says that the page has no area to show." in str(stopped.value)
+
+
 def test_a_page_that_takes_too_long_is_given_up(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -229,16 +229,23 @@ def healthz(request: Request) -> dict[str, str]:
 
 
 @setup.post("/suppliers")
-def post_supplier(supplier: Supplier, connection: Transaction) -> SavedSupplier:
-    return load_supplier(connection, supplier)
+def post_supplier(
+    supplier: Supplier,
+    connection: Transaction,
+    *,
+    keep_saved: bool = False,
+) -> SavedSupplier:
+    return load_supplier(connection, supplier, keep_saved=keep_saved)
 
 
 @setup.post("/purchase-orders")
 def post_purchase_order(
     order: PurchaseOrder,
     connection: Transaction,
+    *,
+    keep_saved: bool = False,
 ) -> SavedPurchaseOrder:
-    return load_purchase_order(connection, order)
+    return load_purchase_order(connection, order, keep_saved=keep_saved)
 
 
 @delivery.post("/emails", status_code=202)

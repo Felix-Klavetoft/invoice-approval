@@ -474,7 +474,10 @@ def main(arguments: Sequence[str] | None = None) -> None:
     parser.add_argument("folder", type=new_or_empty_folder)
     options = parser.parse_args(arguments)
     special_cases = make_special_cases()
-    write_sample_set(special_cases, options.folder)
+    try:
+        write_sample_set(special_cases, options.folder)
+    except OSError as error:
+        sys.exit(f"The sample invoices are not written. {error}")
     sys.stdout.write(
         f"Wrote {len(special_cases.samples)} special cases to {options.folder}\n",
     )

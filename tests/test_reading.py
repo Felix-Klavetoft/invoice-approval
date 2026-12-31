@@ -1,4 +1,5 @@
 import json
+import time
 from collections import Counter
 from copy import deepcopy
 from datetime import date
@@ -229,10 +230,10 @@ def row_of(bottom: float, *texts: str) -> list[Text]:
     return [(left, bottom, text) for left, text in zip(lefts, texts, strict=False)]
 
 
-def draw(texts: Sequence[Text]) -> bytes:
+def draw(texts: Sequence[tuple[float, float, str]], size: float = 10) -> bytes:
     file = BytesIO()
     canvas: Any = Canvas(file, invariant=1)
-    canvas.setFont("Helvetica", 10)
+    canvas.setFont("Helvetica", size)
     for left, bottom, text in texts:
         canvas.drawString(left, bottom, text)
     canvas.save()
@@ -928,6 +929,18 @@ def test_the_supplier_is_the_only_registered_name_that_is_not_our_own(
     reading = read_page(drawn, answered, [BUYER.name, SENDER, GROUP])
 
     assert value_of(reading.supplier) == supplier
+
+
+def test_a_page_full_of_the_name_of_a_supplier_is_read_at_once() -> None:
+    texts = [(50, 830 - 0.9 * row, SENDER) for row in range(900)]
+    document = lay_out(read_letters(draw(texts, size=0.8)))
+    before = time.perf_counter()
+
+    printed = read_printed(document, companies([SENDER]))
+
+    assert time.perf_counter() - before < 5
+    assert len(document.rows) == 900
+    assert printed.sender == NO_SOURCE
 
 
 @pytest.mark.parametrize("registered", [[SENDER], [SENDER, BUYER.name]])
