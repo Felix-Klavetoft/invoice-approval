@@ -18,6 +18,12 @@ The core service holds the suppliers, the purchase orders and the invoices in Po
    docker compose up --detach --wait
    ```
 
+   If an earlier version made the database, [upgrade it](database.md#upgrade-a-database) before the next step. The service does not start until you have, and says so. A new database needs no upgrade:
+
+   ```
+   scripts/upgrade-database.sh
+   ```
+
 3. Start the service. It answers at 127.0.0.1:
 
    ```
@@ -33,12 +39,14 @@ The core service holds the suppliers, the purchase orders and the invoices in Po
 5. Load a supplier:
 
    ```
-   curl http://127.0.0.1:8000/suppliers --oauth2-bearer "$TOKEN" --json '{"supplier_number": "S-1", "name": "Birch Paper Ltd", "bank_account": "GB00 TEST 0001"}'
+   curl http://127.0.0.1:8000/suppliers --oauth2-bearer "$TOKEN" --json '{"supplier_number": "S-1", "name": "Birch Paper Ltd", "bank_account": "GB00 TEST 0001", "street": "2 Kiln Lane", "town": "Sorrel", "email": "billing@birch.example"}'
    ```
+
+   `street`, `town` and `email` can be left out. Write them exactly as the supplier's invoices do. An invoice that shows an address that is not saved [goes to a person](reading.md#every-text-has-to-be-known).
 
    Other users of the same computer can see the token in the process list for a moment, until curl has hidden it.
 
-   The answer is the saved supplier, with its `id` and `version`. The same command again changes nothing. With another bank account, the version goes up to 2. Send it to `/suppliers?keep_saved=true` to add the supplier only if it is new. A supplier that is already saved is then left as it is, and the answer shows it as it is saved.
+   The answer is the saved supplier, with its `id` and `version`. The same command again changes nothing. With another name or bank account, the version goes up to 2. With another street, town or e-mail address it stays. An approval that is already given then counts as long as it [covers every reason and every unknown text](approval.md#approving) that is left. A load without one of the three removes the one that was saved. Send it to `/suppliers?keep_saved=true` to add the supplier only if it is new. A supplier that is already saved is then left as it is, and the answer shows it as it is saved. There is one exception: a saved supplier with the same name and account, and without a street, a town and an e-mail address, gets the three that you send.
 
 6. Load a purchase order from that supplier:
 

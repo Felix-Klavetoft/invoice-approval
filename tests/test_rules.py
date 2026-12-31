@@ -46,11 +46,21 @@ INVOICE = InvoiceValues(
     total=Decimal("150.00"),
     bank_accounts=("GB00 TEST 0001",),
     document_faults=(),
+    other_texts=(),
 )
 PAPER_ORDERED = OrderLine(UUID(int=11), "Copy paper A4", Decimal("4.50"), Decimal(10))
 LAMP_ORDERED = OrderLine(UUID(int=12), "Desk lamp, white", Decimal("40.00"), Decimal(5))
-BIRCH = KnownSupplier(UUID(int=1), 1, "GB00 TEST 0001", is_named=True)
-OTHER = KnownSupplier(UUID(int=2), 1, "GB00 TEST 0002", is_named=True)
+BIRCH = KnownSupplier(
+    UUID(int=1),
+    1,
+    "Birch Paper Ltd",
+    "GB00 TEST 0001",
+    is_named=True,
+    street="2 Kiln Lane",
+    town="Sorrel",
+    email="billing@birch.example",
+)
+OTHER = BIRCH._replace(id=UUID(int=2), bank_account="GB00 TEST 0002")
 ORDER = Order(
     id=UUID(int=3),
     version=1,
@@ -62,6 +72,7 @@ ORDER = Order(
 SAVED = SavedRecords(
     ORDER,
     BIRCH,
+    several_have_the_name=False,
     same_number_exists=False,
     same_number_rejected=False,
     account_changed=False,
@@ -108,6 +119,15 @@ def test_an_invoice_that_agrees_with_its_order_goes_through_and_uses_it() -> Non
         with_lines(paper(amount=Decimal("45.005"))),
         {"tax": Decimal("33.75"), "total": Decimal("158.75")},
         {"tax": Decimal(0), "total": Decimal(125)},
+        {
+            "other_texts": (
+                "BIRCH  Paper Ltd",
+                "2 Kiln Lane",
+                "Sorrel",
+                "2 Kiln Lane, Sorrel",
+                "billing@birch.example",
+            ),
+        },
     ],
     ids=[
         "other letters and spaces",
@@ -116,6 +136,7 @@ def test_an_invoice_that_agrees_with_its_order_goes_through_and_uses_it() -> Non
         "amount half a cent off",
         "tax of 27 %",
         "no tax",
+        "texts of the supplier",
     ],
 )
 def test_a_difference_within_the_limits_goes_through(changes: Changes) -> None:
@@ -125,6 +146,9 @@ def test_a_difference_within_the_limits_goes_through(changes: Changes) -> None:
 @pytest.mark.parametrize(
     ("changes", "reason"),
     [
+        ({"other_texts": ("VOID",)}, "unknown_text"),
+        ({"other_texts": ("Birch-Paper Ltd",)}, "unknown_text"),
+        ({"other_texts": None}, "texts_not_checked"),
         ({"supplier": None}, "supplier_missing"),
         ({"invoice_number": None}, "invoice_number_missing"),
         ({"order_number": None}, "order_number_missing"),
@@ -326,6 +350,7 @@ def test_an_invoice_without_any_value_gives_every_reason_at_once() -> None:
         (
             "not_readable",
             "hidden_text",
+            "texts_not_checked",
             "supplier_missing",
             "invoice_number_missing",
             "order_number_missing",

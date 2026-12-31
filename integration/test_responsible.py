@@ -221,6 +221,7 @@ def test_changes_and_approvals_at_once_all_finish_and_agree(
                     "supplier_version": 1,
                     "rules_version": RULES_VERSION,
                     "accepted_reasons": opened.json()["review"]["reasons"],
+                    "texts_fingerprint": opened.json()["review"]["texts_fingerprint"],
                 }
                 sent = omar.post(f"/invoices/{invoice_id}/approvals", json=body)
                 statuses.add(sent.status_code)

@@ -50,6 +50,7 @@ BODIES: dict[str, Json] = {
         "supplier_version": 1,
         "rules_version": 1,
         "accepted_reasons": [],
+        "texts_fingerprint": "",
     },
     "RejectInvoice": {"invoice_version": 1, "reason": "Never ordered"},
 }

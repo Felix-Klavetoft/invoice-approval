@@ -18,6 +18,7 @@ from invoice_approval.rules import (
     Reason,
     SavedRecords,
     choose_supplier,
+    have_one_name,
     is_picked_for_check,
     is_same_account,
     match,
@@ -91,7 +92,7 @@ def lock_records(
     order = lock_order(connection, values.order_number)
     suppliers = connection.cursor(row_factory=class_row(KnownSupplier)).execute(
         """
-        SELECT id, version, bank_account,
+        SELECT id, version, name, bank_account, street, town, email,
             coalesce(cleaned(name) = cleaned(%(name)s), false) AS is_named
         FROM suppliers
         WHERE id = %(supplier_of_order)s OR cleaned(name) = cleaned(%(name)s)
@@ -102,7 +103,8 @@ def lock_records(
             "supplier_of_order": None if order is None else order.supplier_id,
         },
     )
-    supplier = choose_supplier(order, suppliers.fetchall())
+    candidates = suppliers.fetchall()
+    supplier = choose_supplier(order, candidates)
     supplier_id = None if supplier is None else supplier.id
     [(exists, rejected)] = connection.execute(
         """
@@ -125,6 +127,7 @@ def lock_records(
     return SavedRecords(
         order,
         supplier,
+        several_have_the_name=have_one_name(candidates),
         same_number_exists=exists or waits,
         same_number_rejected=rejected,
         account_changed=account_changed,

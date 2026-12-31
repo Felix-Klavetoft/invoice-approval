@@ -53,6 +53,7 @@ scripts/make-settings.sh
 [ -f samples/invoices/0041.pdf ] || fail "the folder samples does not hold the 100 sample invoices. Move or delete it, and run this again"
 [ -n "$(docker compose ps --status running --quiet database)" ] || database_started=yes
 docker compose up --detach --wait || fail "the database did not start. If another program uses its port, write another port as PGPORT in .env, and run this again"
+scripts/upgrade-database.sh || fail "the database could not be upgraded. See the lines above"
 start "The core service" "Uvicorn running" --env-file .env --env-file .env.delivery uvicorn --factory invoice_approval.core_service:start --host 127.0.0.1 --port 8000
 scripts/load-samples.sh samples || {
 	! grep -q "password authentication failed" "$logs/The core service" ||

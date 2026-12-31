@@ -29,11 +29,12 @@ A request waits up to 5 seconds for each lock that somebody else holds. Then it 
 The service runs the rules again each time an invoice that waits is opened. The `review` therefore shows the order and the supplier as they are now, and a reason goes away when a changed order or supplier has solved it. It holds:
 
 - `reasons`, every reason that keeps the invoice waiting, and `acceptable_reasons`, the ones among them that [a person may accept](#approving)
+- `unknown_texts`, each text behind the reason [`unknown_text`](#approving), and `texts_fingerprint`, which stands for exactly these texts
 - `can_only_be_rejected`, which is true for [an invoice that can never be approved](#approving)
 - `purchase_order`, with its `version` and its lines, and `left_on_order`, what is left of each line
 - `supplier`, with its `version` and its saved bank account
 - `rules_version`
-- `people_needed`, and `approved_by`, the people who have already approved exactly this
+- `people_needed`, and `approved_by`, the people whose approval [already counts](#two-people)
 
 Opening an invoice locks it, its order and its suppliers for a moment, in the same order as the matching. The versions, the lines and the reasons therefore belong together.
 
@@ -82,9 +83,9 @@ An invoice can be saved with an older date, since the reader has no limit for it
 
 An amount sent as `5E+3` is saved, shown and exported as `5000`. An amount with an underscore, such as `12_50`, or with a digit other than 0 to 9 gets 422.
 
-`values` from `GET /invoices/<id>` also has `bank_accounts` and `document_faults`, which were found in the file, and `not_read`, which says why the reader gave no values. They cannot be corrected. A correction that names one of them gets 422, so leave them out.
+`values` from `GET /invoices/<id>` also has `bank_accounts`, `document_faults` and `other_texts`, which were found in the file, and `not_read`, which says why the reader gave no values. They cannot be corrected. A correction that names one of them gets 422, so leave them out.
 
-Each value that the correction changes gets the person as its source. The others keep theirs. When lines are added, removed or moved, that holds for each line that the service can recognise. The person is the source of the whole line when it is not clear which line it was. [processing.md](processing.md#lines-in-a-correction) has the rule. The reasons `reader_cannot_read` and `reader_did_not_answer` go away, since the values are now given by a person. A reason such as `date_unsure` goes away when the person changes that value. `line_value_unsure` stays as long as a cell that keeps its source is below [the limit](matching.md#the-confidence-of-a-value). Every cell of a line that was read with a wrong sum is below it, so after a correction of one of them the invoice waits again for the others. If a value is right as it is, accept the reason when you approve.
+Each value that the correction changes gets the person as its source. The others keep theirs. When lines are added, removed or moved, that holds for each line that the service can recognise. The person is the source of the whole line when it is not clear which line it was. [processing.md](processing.md#lines-in-a-correction) has the rule. The reasons `reader_cannot_read` and `reader_did_not_answer` go away, since the values are now given by a person. The reason `unknown_text` stays, also when the text is the value that the person has written. So does `texts_not_checked`, since a correction checks no text. A reason such as `date_unsure` goes away when the person changes that value. `line_value_unsure` stays as long as a cell that keeps its source is below [the limit](matching.md#the-confidence-of-a-value). Every cell of a line that was read with a wrong sum is below it, so after a correction of one of them the invoice waits again for the others. If a value is right as it is, accept the reason when you approve.
 
 The corrected invoice is matched in the same transaction. It then goes through, or it waits again with a new version.
 
@@ -99,16 +100,24 @@ The corrected invoice is matched in the same transaction. It then goes through, 
 An approval names what the person saw:
 
 ```
-{"invoice_version": 3, "purchase_order_version": 1, "supplier_version": 1, "rules_version": 4, "accepted_reasons": ["total_too_large"]}
+{"invoice_version": 3, "purchase_order_version": 1, "supplier_version": 1, "rules_version": 4, "accepted_reasons": ["total_too_large"], "texts_fingerprint": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"}
 ```
 
-The service locks the same rows as the matching and runs the rules again. It refuses the approval when one of the versions is another one, or when `accepted_reasons` are not exactly the reasons that hold.
+The service locks the same rows as the matching and runs the rules again. It refuses the approval when one of the versions is another one, when `accepted_reasons` are not exactly the reasons that hold, or when `texts_fingerprint` is not the one for the unknown texts as they are now. Open the invoice again to see them.
 
-A person may accept these reasons after a look at the file: `total_too_large`, `tax_too_high`, `document_not_checked`, `hidden_text`, `not_readable`, `payment_made`, `several_invoices`, `bank_account_not_known`, `bank_account_changed`, `invoice_number_unclear`, `same_number_rejected` and each reason that ends with `_unsure`. Every other reason has to be solved first, by a correction or by a changed order or supplier. Otherwise the invoice can only be rejected.
+**An approval covers the reasons and the unknown texts that its form showed, and no others.** It counts as long as it covers every one that is left, with the same versions. When enough approvals count, each of those people can approve once more to finish the invoice.
+
+A person may accept these reasons after a look at the file: `total_too_large`, `tax_too_high`, `document_not_checked`, `hidden_text`, `not_readable`, `payment_made`, `several_invoices`, `bank_account_not_known`, `bank_account_changed`, `invoice_number_unclear`, `supplier_uncertain`, `same_number_rejected`, `unknown_text`, `texts_not_checked` and each reason that ends with `_unsure`. Every other reason has to be solved first, by a correction or by a changed order or supplier. Otherwise the invoice can only be rejected.
 
 Three kinds of invoices can never be approved, and `can_only_be_rejected` is true for them: a credit note, an invoice whose file names more than one bank account, and an invoice with the reason `check_not_finished`, since nobody knows if its file is one of the other two. The rules compare the accounts with the one saved account of the supplier, and no correction changes what was found in the file.
 
 `payment_made` and `several_invoices` can be wrong alarms: [the check](document-check.md#payments) stops an invoice that only says `Balance due`. Accept them when the file shows that nothing is paid, or that it holds one invoice. Correct or reject an invoice that is paid in part or in full. The service cannot see the difference, so the history says who accepted which reason.
+
+`unknown_text` names a text that the program cannot account for. `review` has each one in `unknown_texts`, up to its first 200 characters. Find it on the page before you accept it. If it is only the right address of the supplier or of your own company, save it in [the supplier register](core-service.md) or give it to [the processing](processing.md#process-the-invoices), and later invoices can go through.
+
+`texts_not_checked` says that the program has not gone through the texts, because no reader read the invoice or because an earlier version of the program did. Read the whole document before you accept it.
+
+`supplier_uncertain` says that several saved suppliers have the same name. `review` shows the one that the order belongs to. Compare its address and bank account with the document.
 
 An accepted reason skips no other check. `not_enough_left` and `possible_duplicate` are never accepted, and a number that has no letter or digit has to be corrected.
 
@@ -116,7 +125,13 @@ The approval, what the invoice uses of the order, its new state and its row to e
 
 ### Two people
 
-A total of 10000 or more needs approvals from two different people. The first approval is saved, and the invoice keeps its version and waits. The first approval counts as long as the reasons, and the versions of the invoice, the order, the supplier and the rules, are the ones that the person approved. A correction gives the invoice a new version. If the reasons change, the approval does not count. If exactly the same reasons return, with the same versions, it counts again.
+A total of 10000 or more needs approvals from two different people. The first approval is saved, and the invoice keeps its version and waits. [The rule above](#approving) says when it counts:
+
+- **A new version** of the invoice, the order, the supplier or the rules, for example after a correction: it no longer counts.
+- **A new reason or a new unknown text**, also one that takes the place of another: it does not count until that is gone again. The same person can approve again, after a look at what is new.
+- **A reason or a text that goes away**, for example when the supplier's address is saved: it still counts.
+
+Both approvals can count while the invoice still waits, when the last thing that one of the two had not seen goes away. One of them then opens the invoice and approves it once more. The service runs every check again, saves no third approval and exports the invoice once.
 
 ### A changed bank account
 

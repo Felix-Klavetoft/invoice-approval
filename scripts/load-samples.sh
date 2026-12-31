@@ -38,7 +38,7 @@ load() {
 	done <<< "$2"
 }
 
-suppliers=$(records suppliers.json '.[] | {supplier_number: .number, name, bank_account}')
+suppliers=$(records suppliers.json '.[] | {supplier_number: .number, name, bank_account, street, town, email}')
 orders=$(records purchase_orders.json '.[] | {order_number: .number, supplier_number, currency, responsible: $omar, lines: [.lines | to_entries[] | {line_number: (.key + 1), description: .value.description, quantity: (.value.quantity | tostring), unit_price: .value.unit_price}]}')
 token=$(uv run python -m invoice_approval.local_issuer vera)
 load suppliers "$suppliers"

@@ -11,6 +11,13 @@ from fastapi.testclient import TestClient
 lazy import psycopg
 
 from integration.test_approval import OTHER_ACCOUNT, costly, waiting
+from integration.test_approval_table import (
+    ROWS,
+    TO_FINISH,
+    follow,
+    large_invoice,
+    outcome_in,
+)
 from integration.test_matching import ACCOUNT, load, state_of
 from integration.test_processing import SUPPLIER, PerfectReader, arrive, drawn, opened
 from invoice_approval.approval_page.core import Core, client_of
@@ -47,6 +54,43 @@ def decide(person: TestClient, invoice_id: UUID, action: str, **fields: object) 
     path = f"/invoices/{invoice_id}"
     sent = form_of(person.get(path).text, f"{path}/{action}") | fields
     return text_of(person.post(f"{path}/{action}", data=sent).text)
+
+
+class InThePage:
+    def __init__(self, browser: TestClient, invoice_id: UUID) -> None:
+        self.browser = browser
+        self.path = f"/invoices/{invoice_id}"
+        self.page = ""
+        self.form: Json = {}
+
+    def open(self) -> None:
+        self.page = self.browser.get(self.path).text
+        reasons = re.findall(r'name="accept" value="(\w+)"', self.page)
+        self.form = form_of(self.page, f"{self.path}/approve") | {"accept": reasons}
+
+    def approve(self) -> str:
+        self.page = self.browser.post(f"{self.path}/approve", data=self.form).text
+        return outcome_in(text_of(self.page))
+
+    def unknown_texts(self) -> set[str]:
+        shown = re.findall(r'<ul class="unknown">.*?</ul>', self.page, re.DOTALL)
+        return set(re.findall("<li>(.*?)</li>", "".join(shown)))
+
+    def is_told_to_finish(self) -> bool:
+        return TO_FINISH in text_of(self.page)
+
+
+@pytest.mark.parametrize("row", ROWS)
+def test_an_approval_in_the_page_covers_only_what_its_form_showed(
+    browser: Browser,
+    admin: psycopg.Connection,
+    row: str,
+) -> None:
+    name = f"Page-{list(ROWS).index(row)}"
+    invoice_id = large_invoice(name)
+    people = {who: InThePage(browser(who), invoice_id) for who in ("omar", "vera")}
+
+    follow(ROWS[row], name, invoice_id, people, admin)
 
 
 def test_two_people_correct_approve_and_reject_in_the_page(
@@ -210,7 +254,8 @@ def test_a_person_takes_over_five_proposals_one_by_one_and_the_history_says_who(
             for name, text in proposed.items()
         }
         reading = replace(PerfectReader(invoice).read(pdf, companies), **missing)
-        outcomes.append(save(Turn(invoice_id, 1), check_document(pdf), reading).about)
+        saved = save(Turn(invoice_id, 1), check_document(pdf), reading, other_texts=())
+        outcomes.append(saved.about)
     [(invoice_id, invoice), _] = arrived
     person, path = browser("vera"), f"/invoices/{invoice_id}/correct"
     names = ("supplier", "invoice_number", "order_number", "date", "currency")

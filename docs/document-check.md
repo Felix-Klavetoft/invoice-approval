@@ -131,8 +131,11 @@ Each of these sends the invoice to a person.
 
 ## What it does not notice
 
+This is about the check of the file alone. Only the first three of these can let an invoice through without a person. The others leave a text that [has to be known](reading.md#every-text-has-to-be-known), or are found by [the matching](matching.md).
+
 - **A large sign made of harmless parts.** Long lines or fields can form a large digit, and so can dots or other letters placed as a drawing. To notice that, the check would have to recognise text in a picture.
 - **What another program shows.** The check sees the page as PDFium draws it. Another program can draw the same file in another way.
+- **A picture so pale that a person hardly sees it.** The word `CANCELLED` drawn as a picture, 12 steps of 255 darker than the white paper, was not noticed. The same picture in black was.
 - **A payment in other words.** Examples are `Less | 60.00`, a word that is spelled wrong and a word in another language.
 - **An account number in pieces** of fewer than eight digits each, without a label and without a start such as `ZZ00`.
 - **A second invoice that gives no sign of its own.** On a later page, that is one with none of these: the word `invoice` outside the harmless forms, a label with another number, a total that differs from the one on the first page, and a page number that does not fit. On the first page, the check does not compare totals, and `Commercial invoice` without a number after it, to the right of it or below it is no sign. Neither is a number that is split by a row of dots, such as `AB........200`. Neither is a number that starts with a word such as `IN`, `PO` or `EUR` and then has a space or a colon, such as `Commercial invoice IN 200`.

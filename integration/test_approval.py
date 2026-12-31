@@ -30,6 +30,7 @@ from invoice_approval.approval import (
     Approval,
     Decided,
     approve_invoice,
+    fingerprint,
     lock_invoice,
 )
 from invoice_approval.confidence import Confidence
@@ -52,6 +53,7 @@ type Json = dict[str, object]
 OTHER_ACCOUNT = "GB00 TEST 0002"
 SEES_ALL = Viewer(user_id=None, sees_all=True)
 NOT_CHECKED = "document_not_checked"
+FOUND_IN_THE_FILE = ("bank_accounts", "document_faults", "not_read", "other_texts")
 
 
 def waiting(name: str, number: str, **changes: object) -> UUID:
@@ -112,6 +114,7 @@ def as_seen(person: TestClient, invoice_id: UUID) -> Json:
         "supplier_version": seen["supplier"]["version"],
         "rules_version": seen["rules_version"],
         "accepted_reasons": seen["reasons"],
+        "texts_fingerprint": seen["texts_fingerprint"],
     }
 
 
@@ -123,7 +126,7 @@ def approve(person: TestClient, invoice_id: UUID, seen: Json | None = None) -> R
 def correct(person: TestClient, invoice_id: UUID, **changes: object) -> Response:
     opened = person.get(f"/invoices/{invoice_id}").json()
     written = opened["values"] | changes
-    for not_corrected in ("bank_accounts", "document_faults", "not_read"):
+    for not_corrected in FOUND_IN_THE_FILE:
         written.pop(not_corrected)
     return person.post(
         f"/invoices/{invoice_id}/corrections",
@@ -175,6 +178,8 @@ def test_a_person_sees_what_waits_with_its_reasons_order_and_file(
     assert opened["values"]["total"] == "27.00"
     assert opened["review"] == {
         "reasons": [NOT_CHECKED],
+        "unknown_texts": [],
+        "texts_fingerprint": fingerprint(()),
         "acceptable_reasons": [NOT_CHECKED],
         "can_only_be_rejected": False,
         "rules_version": RULES_VERSION,
@@ -197,7 +202,8 @@ def test_an_invoice_of_someone_else_is_like_one_that_does_not_exist(
     invoice_id = waiting("Birch", "B-1")
     opened = vera.get(f"/invoices/{invoice_id}").json()
     written = values("Birch", "B-1").model_dump(mode="json")
-    del written["bank_accounts"], written["document_faults"], written["not_read"]
+    for not_corrected in FOUND_IN_THE_FILE:
+        del written[not_corrected]
     seen = {"invoice_version": opened["version"]}
     path = f"/invoices/{invoice_id}"
 
@@ -270,7 +276,8 @@ def test_an_invoice_without_values_can_be_filled_in(omar: TestClient) -> None:
         )
         move(connection, invoice_id, "waiting_for_person")
     written = values("Fig", "F-1").model_dump(mode="json")
-    del written["bank_accounts"], written["document_faults"], written["not_read"]
+    for not_corrected in FOUND_IN_THE_FILE:
+        del written[not_corrected]
     version = omar.get(f"/invoices/{invoice_id}").json()["version"]
 
     corrected = omar.post(
@@ -280,7 +287,7 @@ def test_an_invoice_without_values_can_be_filled_in(omar: TestClient) -> None:
 
     reasons = omar.get(f"/invoices/{invoice_id}").json()["review"]["reasons"]
     assert corrected.status_code == 200
-    assert reasons == [NOT_CHECKED, "bank_account_not_known"]
+    assert reasons == [NOT_CHECKED, "texts_not_checked", "bank_account_not_known"]
     assert approve(omar, invoice_id).json()["state"] == "approved"
 
 
@@ -556,14 +563,18 @@ def test_an_invoice_that_moves_to_another_supplier_confirms_no_account(
     omar: TestClient,
 ) -> None:
     large = costly_after_a_change("Yew")
-    load("Zelkova")
+    load("Zelkova", responsible=OMAR)
     small = values("Zelkova", "1", quantity=2).model_dump(mode="json")
 
     first = approve(omar, large)
     moved = correct(omar, large, **small)
+    review = omar.get(f"/invoices/{large}").json()["review"]
+    approved = approve(omar, large)
 
     assert first.json()["state"] == "waiting_for_person"
-    assert moved.json()["state"] == "approved"
+    assert moved.json()["state"] == "waiting_for_person"
+    assert review["unknown_texts"] == ["Yew Ltd"]
+    assert approved.json()["state"] == "approved"
     assert match_next("Yew", "2") == ("bank_account_changed",)
 
 
@@ -834,7 +845,8 @@ def test_a_rejected_number_is_found_when_its_supplier_changed_after_the_matching
     rejected = reject(vera, first, "Never ordered")
     again = values(name, "s 1", quantity=2)
     if change == "renamed":
-        again = again.model_copy(update={"supplier": renamed.name})
+        printed = {"supplier": renamed.name, "other_texts": (renamed.name,)}
+        again = again.model_copy(update=printed)
 
     assert rejected.json()["state"] == "rejected"
     assert match_alone(read(again)).reasons == ("same_number_rejected",)
@@ -854,7 +866,8 @@ def test_a_rejection_keeps_the_supplier_that_was_renamed_after_the_matching(
 
     assert rejected.json()["state"] == "rejected"
     again = values("Tulip", "t 1", quantity=2)
-    from_the_same = again.model_copy(update={"supplier": renamed.name})
+    printed = {"supplier": renamed.name, "other_texts": (renamed.name,)}
+    from_the_same = again.model_copy(update=printed)
     from_the_other = values("Tulip-2", "t-1", quantity=2)
     assert match_alone(read(from_the_same)).reasons == ("same_number_rejected",)
     assert match_alone(read(from_the_other)).reasons == ()

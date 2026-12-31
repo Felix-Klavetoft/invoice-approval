@@ -35,7 +35,16 @@
 <h2 id="reasons">Why it was stopped</h2>
 <ul class="reasons">
 {% for code in review.reasons %}
-<li>{{ words.reason(code) }}</li>
+<li>{{ words.reason(code) }}
+{% if code == "unknown_text" %}
+<ul class="unknown">
+{% for text in review.unknown_texts %}
+<li>{{ text }}</li>
+{% endfor %}
+</ul>
+<p class="note">Find each text on the page before you decide. If it is only a right address or e-mail address, have it saved for the supplier or, for your own company, in the settings. Then later invoices can go through.</p>
+{% endif %}
+</li>
 {% else %}
 <li>Nothing stops it any more. It still needs a person's approval.</li>
 {% endfor %}
@@ -141,7 +150,8 @@
 <p><strong>This invoice can only be rejected.</strong> No correction, and no change of the order or the supplier, can get it approved.</p>
 {% elif review.people_needed > 1 %}
 <p><strong>The total is large, so {{ review.people_needed }} different people have to approve.</strong>
-{% if review.approved_by %}Approved so far by {{ words.people(review.approved_by) }}.{% else %}Nobody has approved yet.{% endif %}</p>
+{% if review.approved_by %}Approved so far by {{ words.people(review.approved_by) }}.{% else %}Nobody has approved yet.{% endif %}
+{% if review.approved_by | length >= review.people_needed %} That is enough. Approve it once more to finish it.{% endif %}</p>
 {% endif %}
 {% set unsolved = review.reasons | reject("in", review.acceptable_reasons) | list %}
 {% if review.can_only_be_rejected %}
@@ -152,7 +162,7 @@
 <li>{{ words.reason(code) }}</li>
 {% endfor %}
 </ul>
-{% elif session.user in review.approved_by | map("person") %}
+{% elif session.user in review.approved_by | map("person") and review.approved_by | length < review.people_needed %}
 <p>You have approved it. Another person has to approve it too.</p>
 {% elif review.purchase_order and review.supplier %}
 <form method="post" action="/invoices/{{ invoice.id }}/approve">
@@ -161,6 +171,7 @@
 <input type="hidden" name="purchase_order_version" value="{{ review.purchase_order.version }}">
 <input type="hidden" name="supplier_version" value="{{ review.supplier.version }}">
 <input type="hidden" name="rules_version" value="{{ review.rules_version }}">
+<input type="hidden" name="texts_fingerprint" value="{{ review.texts_fingerprint }}">
 {% if review.reasons %}
 <fieldset>
 <legend>Tick each reason that you have looked at and accept</legend>

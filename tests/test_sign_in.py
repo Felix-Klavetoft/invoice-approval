@@ -474,6 +474,8 @@ def settings(tmp_path: Path) -> dict[str, str]:
         "TEST_ISSUER_PUBLIC_KEY_FILE": str(tmp_path / "public.pem"),
         "ENTRA_TENANT_ID": str(callers.TENANT),
         "ENTRA_APP_ID": str(callers.APP),
+        "PGHOST": "127.0.0.1",
+        "PGPORT": "1",
     }
 
 

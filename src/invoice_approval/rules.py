@@ -56,6 +56,8 @@ class Reason(StrEnum):
     DOCUMENT_NOT_CHECKED = "document_not_checked"
     READER_CANNOT_READ = "reader_cannot_read"
     READER_DID_NOT_ANSWER = "reader_did_not_answer"
+    UNKNOWN_TEXT = "unknown_text"
+    TEXTS_NOT_CHECKED = "texts_not_checked"
     SUPPLIER_MISSING = "supplier_missing"
     INVOICE_NUMBER_MISSING = "invoice_number_missing"
     ORDER_NUMBER_MISSING = "order_number_missing"
@@ -75,6 +77,7 @@ class Reason(StrEnum):
     TOTAL_UNSURE = "total_unsure"
     INVOICE_NUMBER_UNCLEAR = "invoice_number_unclear"
     SUPPLIER_UNKNOWN = "supplier_unknown"
+    SUPPLIER_UNCERTAIN = "supplier_uncertain"
     PURCHASE_ORDER_UNKNOWN = "purchase_order_unknown"
     SUPPLIER_DIFFERS = "supplier_differs"
     CURRENCY_DIFFERS = "currency_differs"
@@ -101,6 +104,8 @@ A_PERSON_MAY_ACCEPT = frozenset(
         Reason.NOT_READABLE,
         Reason.PAYMENT_MADE,
         Reason.DOCUMENT_NOT_CHECKED,
+        Reason.UNKNOWN_TEXT,
+        Reason.TEXTS_NOT_CHECKED,
         Reason.SUPPLIER_UNSURE,
         Reason.INVOICE_NUMBER_UNSURE,
         Reason.ORDER_NUMBER_UNSURE,
@@ -110,6 +115,7 @@ A_PERSON_MAY_ACCEPT = frozenset(
         Reason.TAX_UNSURE,
         Reason.TOTAL_UNSURE,
         Reason.INVOICE_NUMBER_UNCLEAR,
+        Reason.SUPPLIER_UNCERTAIN,
         Reason.SAME_NUMBER_REJECTED,
         Reason.BANK_ACCOUNT_NOT_KNOWN,
         Reason.BANK_ACCOUNT_CHANGED,
@@ -172,6 +178,7 @@ class InvoiceValues(WrittenValues):
     bank_accounts: tuple[SavedText, ...] | None
     document_faults: tuple[DocumentFault, ...] | None
     not_read: NotRead | None = None
+    other_texts: tuple[SavedText, ...] | None = None
 
 
 class OrderLine(NamedTuple):
@@ -193,13 +200,18 @@ class Order(NamedTuple):
 class KnownSupplier(NamedTuple):
     id: UUID
     version: int
+    name: str
     bank_account: str
     is_named: bool
+    street: str | None = None
+    town: str | None = None
+    email: str | None = None
 
 
 class SavedRecords(NamedTuple):
     order: Order | None
     supplier: KnownSupplier | None
+    several_have_the_name: bool
     same_number_exists: bool
     same_number_rejected: bool
     account_changed: bool
@@ -232,6 +244,7 @@ def _match_exactly(
 ) -> Match:
     reasons = [
         *_of_the_document(invoice),
+        *_of_the_texts(invoice, saved.supplier),
         *_missing(invoice),
         *saved.unsure_values,
         *_of_the_records(invoice, saved),
@@ -279,6 +292,33 @@ def choose_supplier(
     return None
 
 
+def have_one_name(suppliers: Sequence[KnownSupplier]) -> bool:
+    return sum(supplier.is_named for supplier in suppliers) > 1
+
+
+def find_unknown_texts(
+    invoice: InvoiceValues,
+    supplier: KnownSupplier | None,
+) -> tuple[str, ...]:
+    known = _texts_of(supplier) if supplier else frozenset[str]()
+    return tuple(text for text in invoice.other_texts or () if plain(text) not in known)
+
+
+def _texts_of(supplier: KnownSupplier) -> frozenset[str]:
+    street, town = supplier.street, supplier.town
+    in_one_line = f"{street}, {town}" if street and town else None
+    texts = (supplier.name, street, town, supplier.email, in_one_line)
+    return frozenset(plain(text) for text in texts if text and has_a_letter(text))
+
+
+def plain(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def has_a_letter(text: str) -> bool:
+    return any(map(str.isalpha, text))
+
+
 def is_picked_for_check(invoice_id: UUID) -> bool:
     return invoice_id.int % ONE_CHECK_IN == 0
 
@@ -290,6 +330,16 @@ def _of_the_document(invoice: InvoiceValues) -> Iterator[Reason]:
         yield from map(Reason, invoice.document_faults)
     if invoice.not_read is not None:
         yield Reason(invoice.not_read)
+
+
+def _of_the_texts(
+    invoice: InvoiceValues,
+    supplier: KnownSupplier | None,
+) -> Iterator[Reason]:
+    if invoice.other_texts is None:
+        yield Reason.TEXTS_NOT_CHECKED
+    elif find_unknown_texts(invoice, supplier):
+        yield Reason.UNKNOWN_TEXT
 
 
 def _missing(invoice: InvoiceValues) -> Iterator[Reason]:
@@ -320,6 +370,8 @@ def _of_the_records(
         yield Reason.INVOICE_NUMBER_UNCLEAR
     if invoice.supplier is not None and not (supplier and supplier.is_named):
         yield Reason.SUPPLIER_UNKNOWN
+    if saved.several_have_the_name:
+        yield Reason.SUPPLIER_UNCERTAIN
     if saved.same_number_exists:
         yield Reason.POSSIBLE_DUPLICATE
     if saved.same_number_rejected:

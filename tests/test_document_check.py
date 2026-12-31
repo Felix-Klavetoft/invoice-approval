@@ -99,14 +99,16 @@ def reasons_of(check: DocumentCheck, saved_account: str) -> tuple[Reason, ...]:
             "total": ten,
             "bank_accounts": check.bank_accounts,
             "document_faults": check.document_faults,
+            "other_texts": (),
         },
     )
     line = OrderLine(LINE_ID, "Lamp", Decimal(1), ten)
     order = Order(ORDER_ID, 1, SUPPLIER_ID, "EUR", None, (line,))
-    supplier = KnownSupplier(SUPPLIER_ID, 1, saved_account, is_named=True)
+    supplier = KnownSupplier(SUPPLIER_ID, 1, "Lamps", saved_account, is_named=True)
     saved = SavedRecords(
         order,
         supplier,
+        several_have_the_name=False,
         same_number_exists=False,
         same_number_rejected=False,
         account_changed=False,

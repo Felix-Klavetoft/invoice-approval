@@ -290,11 +290,23 @@ Screens:
               ="Bank account on the invoice: " & If(CountRows(Opened.values.bank_accounts) = 0, "not known", Concat(Opened.values.bank_accounts, Value, " and ")) & ". Saved for the supplier: " & Coalesce(Opened.review.supplier.bank_account, "no supplier was found") & "."
             Size: =10
             Visible: =!IsBlank(Opened.review.rules_version)
-      - DecideHelp:
+      - UnknownTexts:
           Control: Label
           Properties:
             X: =640
             Y: =542
+            Width: =706
+            Height: =40
+            Text: |-
+              ="Text that the program does not know: " & Concat(Opened.review.unknown_texts, "“" & Value & "”", ", ")
+            Size: =10
+            Overflow: =Overflow.Scroll
+            Visible: =!IsBlank(Opened.review.rules_version) && CountRows(Opened.review.unknown_texts) > 0
+      - DecideHelp:
+          Control: Label
+          Properties:
+            X: =640
+            Y: =582
             Width: =706
             Height: =46
             Text: |-
@@ -304,7 +316,9 @@ Screens:
                   CountRows(Reasons) > 0, "Tick each reason that you have looked at and accept.",
                   "Nothing stops it any more. It still needs a person's approval."
               ) & If(
-                  Opened.review.people_needed > 1 && !Opened.review.can_only_be_rejected, " The total is large, so " & Opened.review.people_needed & " different people have to approve. Approved so far: " & CountRows(Opened.review.approved_by) & "."
+                  Opened.review.people_needed > 1 && !Opened.review.can_only_be_rejected, " The total is large, so " & Opened.review.people_needed & " different people have to approve. Approved so far: " & CountRows(Opened.review.approved_by) & "." & If(
+                      CountRows(Opened.review.approved_by) >= Opened.review.people_needed, " That is enough. Approve it once more to finish it."
+                  )
               )
             Size: =10
             Visible: =!IsBlank(Opened.review.rules_version)
@@ -313,9 +327,9 @@ Screens:
           Variant: Vertical
           Properties:
             X: =640
-            Y: =590
+            Y: =628
             Width: =706
-            Height: =90
+            Height: =60
             Items: =Reasons
             TemplateSize: =30
             TemplatePadding: =0
@@ -392,7 +406,8 @@ Screens:
                           Opened.review.purchase_order.version,
                           Opened.review.supplier.version,
                           Opened.review.rules_version,
-                          ForAll(Filter(Reasons, accepted), code)
+                          ForAll(Filter(Reasons, accepted), code),
+                          Opened.review.texts_fingerprint
                       )},
                       IfError(answer.state,
                           Set(Notice, "");

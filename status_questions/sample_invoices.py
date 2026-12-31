@@ -12,11 +12,12 @@ from invoice_approval.approval import (
     Approval,
     Rejection,
     approve_invoice,
+    fingerprint,
     reject_invoice,
 )
 from invoice_approval.caller import DELIVERY
 from invoice_approval.confidence import Confidence
-from invoice_approval.database import transaction
+from invoice_approval.database import NotUpgradedError, require_upgraded, transaction
 from invoice_approval.emails import Attachment, Email, save_email
 from invoice_approval.local_issuer import USERS
 from invoice_approval.matching import match_invoice, save_values
@@ -93,6 +94,7 @@ class SampleInvoice(NamedTuple):
             total=self.total,
             bank_accounts=(ACCOUNT,),
             document_faults=self.faults,
+            other_texts=(),
         )
 
 
@@ -155,12 +157,13 @@ def main(arguments: Sequence[str] | None = None) -> None:
     ).parse_args(arguments)
     try:
         load()
-    except (NotEmptyError, psycopg.OperationalError) as error:
+    except (NotEmptyError, NotUpgradedError, psycopg.OperationalError) as error:
         sys.exit(f"Nothing is saved. {error}")
     sys.stdout.write(f"Saved {len(INVOICES) + NOT_READ} invoices.\n")
 
 
 def load() -> None:
+    require_upgraded("sample data")
     with transaction("sample data") as connection:
         for supplier in SUPPLIERS:
             save_records(connection, supplier)
@@ -273,6 +276,7 @@ def process(
             "supplier_version": matching.supplier_version,
             "rules_version": matching.rules_version,
             "accepted_reasons": matching.reasons,
+            "texts_fingerprint": fingerprint(()),
         }
         seen = Approval.model_validate(approval)
         approve_invoice(connection, invoice_id, SEES_ALL, seen)

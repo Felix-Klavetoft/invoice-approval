@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from contextlib import ExitStack
 from functools import partial
 from pathlib import Path
@@ -13,6 +14,13 @@ lazy from fastapi.testclient import TestClient
 from integration.power_app import PowerApp
 from integration.power_fx import running_power_fx
 from integration.test_approval import correct, costly, waiting
+from integration.test_approval_table import (
+    ROWS,
+    TO_FINISH,
+    follow,
+    large_invoice,
+    outcome_in,
+)
 from integration.test_callers import give_to
 from integration.test_invoices import arrive, move
 from integration.test_matching import load, match_alone, state_of, values
@@ -35,6 +43,14 @@ pytestmark = pytest.mark.skipif(
     reason="POWER_FX_TOOLS names no folder from integration/power-fx/install.sh",
 )
 run = partial(running_power_fx, Path(TOOLS or "").resolve())
+
+ROWS_IN_THE_APP = (
+    "form to first: a text is exchanged",
+    "form to first: a reason is added",
+    "first to second: a text is exchanged",
+    "first to second: a text is removed",
+    "after both: the text that only the second saw is removed",
+)
 
 FORM = {
     "ValueInput",
@@ -93,7 +109,11 @@ def test_a_person_corrects_and_approves_an_invoice(
     load("App-1", responsible=OMAR)
     invoice_id = hand_in(delivery, two_pages("App-1"))
     read = values("App-1", "A-1", quantity=6).model_copy(
-        update={"tax": None, "document_faults": None},
+        update={
+            "tax": None,
+            "document_faults": None,
+            "other_texts": ("VOID", "Phone 01632 960 001"),
+        },
     )
     unsure = OnThePage(places=(), confidence=Confidence.LOW)
     sources = sure_sources(read).model_copy(update={"invoice_number": unsure})
@@ -111,16 +131,21 @@ def test_a_person_corrects_and_approves_an_invoice(
     assert app.sees("InvoiceTitle") == "Invoice A-1"
     assert app.sees("InvoiceState") == "Waits for a person"
     assert app.sees("ValueNote", 2) == "low confidence"
+    assert app.sees("UnknownTexts") == (
+        "Text that the program does not know: “VOID”, “Phone 01632 960 001”"
+    )
     assert app.sees("PageNumberInvoice") == "Page 1 of 2"
-    assert app.sees("PageImageInvoice", what="Image") == (
-        omar.get(f"{path}/pages/1").json()["image"]
+    assert (
+        app.sees("PageImageInvoice", what="Image")
+        == (omar.get(f"{path}/pages/1").json()["image"])
     )
     assert not app.can_use("Approve")
 
     app.click("PageButtonInvoice", 2)
 
-    assert app.sees("PageImageInvoice", what="Image") == (
-        omar.get(f"{path}/pages/2").json()["image"]
+    assert (
+        app.sees("PageImageInvoice", what="Image")
+        == (omar.get(f"{path}/pages/2").json()["image"])
     )
 
     app.click("Correct")
@@ -260,6 +285,41 @@ def test_a_large_total_needs_two_people(
         "The invoice is approved.",
     ]
     assert state_of(admin, invoice_id) == "approved"
+
+
+class InTheApp:
+    def __init__(self, app: PowerApp, number: str) -> None:
+        self.app = app
+        self.number = number
+
+    def open(self) -> None:
+        if self.app.screen == "InvoiceScreen":
+            self.app.click("ToWaiting")
+        open_invoice(self.app, self.number)
+        tick_every_reason(self.app)
+
+    def approve(self) -> str:
+        self.app.click("Approve")
+        return outcome_in(self.app.sees("MessageOnInvoice"))
+
+    def unknown_texts(self) -> set[str]:
+        return set(re.findall("“(.*?)”", self.app.sees("UnknownTexts") or ""))
+
+    def is_told_to_finish(self) -> bool:
+        return TO_FINISH in self.app.sees("DecideHelp")
+
+
+@pytest.mark.parametrize("row", ROWS_IN_THE_APP)
+def test_an_approval_in_the_app_covers_only_what_its_form_showed(
+    open_app: OpenApp,
+    admin: psycopg.Connection,
+    row: str,
+) -> None:
+    name = f"App-row-{ROWS_IN_THE_APP.index(row)}"
+    invoice_id = large_invoice(name)
+    people = {who: InTheApp(open_app(who), name) for who in ("omar", "vera")}
+
+    follow(ROWS[row], name, invoice_id, people, admin)
 
 
 def test_an_invoice_that_can_only_be_rejected_says_so(open_app: OpenApp) -> None:

@@ -408,6 +408,7 @@ async def post_approval(invoice_id: UUID, form: OwnForm, visit: TheVisit) -> Res
         f"{name}_version": form.whole_number(f"{name}_version") for name in versions
     }
     body["accepted_reasons"] = [*form.all("accept")]
+    body["texts_fingerprint"] = form.one("texts_fingerprint")
     try:
         decided = await visit.decide(f"{invoice_id}/approvals", body)
     except RefusedError as error:

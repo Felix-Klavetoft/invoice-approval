@@ -36,8 +36,12 @@ class Register:
                 each.name: KnownSupplier(
                     _id_of(each.number),
                     1,
+                    each.name,
                     each.bank_account,
                     is_named=True,
+                    street=each.street,
+                    town=each.town,
+                    email=each.email,
                 )
                 for each in suppliers
             },
@@ -66,8 +70,11 @@ class Register:
         self,
         result: InvoiceReading | WhyNotRead,
         check: DocumentCheck,
+        other_texts: tuple[str, ...] | None,
     ) -> tuple[Reason, ...]:
-        values = NOTHING_READ.model_copy(update=asdict(check))
+        values = NOTHING_READ.model_copy(
+            update=asdict(check) | {"other_texts": other_texts},
+        )
         unsure: tuple[Reason, ...] = ()
         if isinstance(result, WhyNotRead):
             values = values.model_copy(update={"not_read": NotRead.READER_CANNOT_READ})
@@ -80,6 +87,7 @@ class Register:
         saved = SavedRecords(
             order,
             choose_supplier(order, [named] if named else []),
+            several_have_the_name=False,
             same_number_exists=False,
             same_number_rejected=False,
             account_changed=False,

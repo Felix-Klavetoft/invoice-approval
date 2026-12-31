@@ -1,6 +1,30 @@
 # The database
 
-PostgreSQL holds everything the core service knows. The files in [database/](../database) make it when it starts for the first time. A later change to those files reaches a database only when it is made again.
+PostgreSQL holds everything the core service knows. The files in [database/](../database) make it when it starts for the first time. A database that an earlier version made gets what is new with [an upgrade](#upgrade-a-database).
+
+## Upgrade a database
+
+`scripts/start.sh` upgrades the database each time it starts it. If you start the parts yourself, run this while the database is up, before you start the core service of the new version:
+
+```
+scripts/upgrade-database.sh
+```
+
+It runs [5-upgrade.sql](../database/5-upgrade.sql) in the database's container, in one transaction. It adds the columns `street`, `town` and `email` to `suppliers` and `accepted_texts` to `approvals`, and changes no value that is saved. It also lets one person approve the same invoice again when its unknown texts have changed. Run it as often as you like: a second run changes nothing. If it cannot finish, it changes nothing, prints why and ends with exit code 1. It waits up to 10 seconds for each lock, so stop the programs that use the database first if it names a lock.
+
+Before the upgrade, each program that needs the new columns looks for them when it starts, and ends with exit code 1 and the name of this script:
+
+- **The core service** does not start. If the database did not answer when it started, it starts anyway, and answers 503 to a request that needs one of the columns.
+- **[The processing](processing.md)** takes no invoice and asks no reader. No try is used.
+- **`python -m status_questions.sample_invoices`** saves nothing.
+
+[The export](approval.md#the-export) needs none of them, and writes its files as usual. The approval page, the inbox, the status agent and `scripts/load-samples.sh` never open the database. They ask the core service. `scripts/start.sh` runs the upgrade first.
+
+After the upgrade:
+
+- **Suppliers** have no street, town or e-mail address until you [load them again](core-service.md) with them. Until then, an invoice that shows them goes to a person with the reason `unknown_text`.
+- **An invoice that already waits** keeps waiting, and a person decides about it. It also gets the reason `texts_not_checked`, because the earlier version did not go through its texts. The person has to accept it, so read the whole document. A correction does not take it away.
+- **The first of [two approvals](approval.md#two-people)** is kept, but it no longer counts, since nothing says which texts that person was shown. Both people have to approve the invoice again. After that, filling in the address of a supplier does not undo an approval.
 
 ## Tables
 
@@ -8,7 +32,7 @@ All tables are in the schema `invoicing`, and each row has its own `id`, except 
 
 | Table | One row is | The database allows only one |
 | --- | --- | --- |
-| `suppliers` | a supplier with its saved bank account | per `supplier_number` |
+| `suppliers` | a supplier with its saved bank account, and its street, town and e-mail address if they are saved | per `supplier_number` |
 | `purchase_orders` | an order to a supplier, in one currency, with the id of the person who is responsible for it if there is one | per `order_number` |
 | `purchase_order_lines` | what was ordered, how much and at what price | per order and `line_number` |
 | `emails` | an e-mail that arrived | per `message_id` |
@@ -19,7 +43,7 @@ All tables are in the schema `invoicing`, and each row has its own `id`, except 
 | `reading_turns` | the turn to read an invoice, with its number of tries and when the next may start | per invoice |
 | `matchings` | the outcome when an invoice was matched, with its reasons | per invoice and version of it |
 | `purchase_order_line_uses` | how much of an order line an approved invoice uses | per order line and invoice |
-| `approvals` | one person's approval of an invoice, with the versions that the person saw and the reasons that they accepted | per person, versions and reasons |
+| `approvals` | one person's approval of an invoice, with the versions that the person saw, and the reasons and the unknown texts that they accepted | |
 | `exports` | an approved invoice to write to a file, with what the file will say and when it was written | per invoice |
 | `history` | one change to a row in another table | |
 
@@ -47,7 +71,7 @@ The file itself is not saved, so look for it in the mailbox. Pictures in a signa
 
 ## Versions
 
-A supplier, an order and an invoice have a `version`. It starts at 1 and goes up when the row changes, so that an approval can name exactly what the person saw.
+A supplier, an order and an invoice have a `version`. It starts at 1 and goes up when the row changes, so that an approval can name exactly what the person saw. A supplier's version goes up only with a new name or bank account. A new street, town or e-mail address leaves it. An approval that names it then counts as long as it [covers every reason and every unknown text](approval.md#approving) that is left. The history has every change.
 
 An order has at most 1000 lines. A changed or added order line raises the version of its order. One load of an order raises it once, however many lines it changes: the trigger `raise_order_version_once` leaves an order alone when the same transaction has already made it or raised its version. The order keeps the number of that transaction in `version_raised_in`, which a savepoint does not change.
 
@@ -83,7 +107,7 @@ The service connects as the role `core_service`. The tables belong to another ro
 
 - read every table
 - add rows to every table except `history` and `exports`, but not choose their `id`, `version` or first state, or who an approval is from
-- change a supplier's name and bank account, an order's supplier, currency and responsible person, a line's description, quantity and price, an invoice's state, read values, supplier, responsible person and reason for a rejection, the tries and the time in `reading_turns`, and when an export was written
+- change a supplier's name, bank account, street, town and e-mail address, an order's supplier, currency and responsible person, a line's description, quantity and price, an invoice's state, read values, supplier, responsible person and reason for a rejection, the tries and the time in `reading_turns`, and when an export was written
 
 It cannot delete anything, change an e-mail, an attachment, a document, a row in `value_sources`, an outcome in `matchings`, an approval, what an invoice uses of an order or what an export says, or write to the history. The history trusts the service about who the caller is, since the service sets that name.
 

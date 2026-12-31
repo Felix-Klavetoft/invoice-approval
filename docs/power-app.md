@@ -12,7 +12,7 @@ The formulas run against the core and a real PostgreSQL, through the work connec
 | --- | --- |
 | `Navigate` and `Select` | Stand-ins that note the call. The test then opens the screen or presses the button |
 | The controls, and a person who clicks, writes and ticks | The test reads the formulas from the files with the controls, and runs the ones that the click would run. It gives them the chosen row, `ThisItem`, and what the person wrote |
-| `DisplayMode`, `FontWeight` and `ImagePosition` | Texts with the same names |
+| `DisplayMode`, `FontWeight`, `ImagePosition` and `Overflow` | Texts with the same names |
 | `App.ActiveScreen` | A variable with the name of the screen, which the test sets when it opens a screen |
 | The back gesture of a phone, which the app turns off | Some tests turn it on. The test then opens the screen that was shown before |
 | Variables and tables that appear when a formula first sets them | The test makes them empty before the app starts |
@@ -24,7 +24,7 @@ The formulas run against the core and a real PostgreSQL, through the work connec
 ## The screens
 
 - **The list.** The invoices that wait for this person, with the total, how long each has waited and the first three reasons.
-- **The invoice.** One page at a time as an image, the values with their confidence, the lines, the order, the bank accounts and every reason why the invoice was stopped. Here a person ticks the reasons they accept and approves, or writes a reason and rejects. When an invoice can only be rejected, the screen says so and has no button for approving.
+- **The invoice.** One page at a time as an image, the values with their confidence, the lines, the order, the bank accounts, every reason why the invoice was stopped and each text that the program does not know. Here a person ticks the reasons they accept and approves, or writes a reason and rejects. When an invoice can only be rejected, the screen says so and has no button for approving.
 - **The correction.** A form with every value and line. An empty field means that the value is not on the invoice.
 
 After each approval or rejection the app opens the invoice again, so the person sees what the core has saved. When somebody else has changed the invoice, nothing is saved, and the app says so. When the core does not answer, the app says that the decision may have been saved.
@@ -78,6 +78,8 @@ Each formula that runs when a person does something has a file of its own. The s
 | Fills in an invoice that has no values, first with a date before 2000 | The first try saves nothing, and the app says how to write the values. The second is saved |
 | Rejects with a reason | Rejected, with the reason saved |
 | Two people approve a large total | Approved after the second |
+| Approves after a reason was added, or after a text that the program does not know was exchanged or removed | Nothing is saved, and the app shows what is there now. An approval that is already saved counts only when it covers all of that |
+| Opens a waiting invoice when both approvals count, and approves it once more | The app says that this finishes it. Approved, with one export |
 | Opens an invoice that can only be rejected | No button for approving |
 | Approves, rejects or corrects a version that somebody else has changed | Nothing is saved. The app says so |
 | Opens another invoice before the first one, its page, a second page or the answer to an approval has come | The other invoice stays on the screen with its own page. **Approve** approves that one |

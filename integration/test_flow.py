@@ -210,9 +210,12 @@ def test_a_wrong_delivery_key_stops_the_flow_after_one_try(
     other_key = create_app(Mode.LOCAL, SignIn(check, uuid4().hex))
     sent = outlook_email(("invoice.pdf", pdf("wrong key in the flow")))
 
-    with caplog.at_level(logging.WARNING), running_core(
-        other_key,
-        workflow.core_port,
+    with (
+        caplog.at_level(logging.WARNING),
+        running_core(
+            other_key,
+            workflow.core_port,
+        ),
     ):
         run_id = workflow.send(sent)
         status = workflow.finished(run_id)
@@ -259,6 +262,9 @@ def samples(
             "supplier_number": supplier.number,
             "name": supplier.name,
             "bank_account": supplier.bank_account,
+            "street": supplier.street,
+            "town": supplier.town,
+            "email": supplier.email,
         }
         assert vera.post("/suppliers", json=body).is_success
     for order, person in zip(two.purchase_orders, (OMAR, VERA), strict=True):
@@ -339,7 +345,8 @@ def test_the_parts_fit_together_from_an_email_to_an_answer_about_its_invoices(
     [[waits], [through]] = [
         file["invoices"] for file in workflow.answer(run_id)["body"]["attachments"]
     ]
-    process_invoices(["--own-name", BUYER.name, "--reader", "foundry"])
+    own = ["--own-name", BUYER.name, "--own-address", f"{BUYER.street}, {BUYER.town}"]
+    process_invoices([*own, "--reader", "foundry"])
     export.main([str(exports)])
     before_the_decision = [path.name for path in exports.iterdir()]
     reasons = omar.get(f"/invoices/{waits['id']}").json()["review"]["reasons"]
@@ -351,7 +358,7 @@ def test_the_parts_fit_together_from_an_email_to_an_answer_about_its_invoices(
     refused = ask("omar", of_vera.invoice_number.value)
 
     assert before_the_decision == [f"{through['id']}.json"]
-    assert reasons == ["date_missing", "total_too_large"]
+    assert reasons == ["unknown_text", "date_missing", "total_too_large"]
     assert corrected.json()["state"] == "waiting_for_person"
     assert approved.json()["state"] == "approved"
     for invoice, right in ((waits, of_omar), (through, of_vera)):

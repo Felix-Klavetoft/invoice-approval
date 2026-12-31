@@ -102,6 +102,7 @@ def values(name: str, number: str, quantity: int = 10) -> InvoiceValues:
         total=amount,
         bank_accounts=(ACCOUNT,),
         document_faults=(),
+        other_texts=(f"{name} Ltd",),
     )
 
 
@@ -367,7 +368,29 @@ def test_the_same_number_from_two_suppliers_with_one_name_is_no_copy(
     matching = match_alone(read(values("SAMPHIRE", "17")))
 
     assert state_of(admin, first) == "waiting_for_person"
-    assert matching.reasons == ()
+    assert matching.reasons == ("supplier_uncertain",)
+
+
+def test_the_address_of_another_supplier_with_the_name_is_not_known() -> None:
+    load("Hack-berry")
+    with transaction("test caller") as connection:
+        load_supplier(
+            connection,
+            Supplier(
+                supplier_number="S-Hackberry",
+                name="Hackberry Ltd",
+                bank_account="GB00 TEST 0009",
+                street="2 Kiln Lane",
+            ),
+        )
+    printed = {
+        "supplier": "Hackberry Ltd",
+        "other_texts": ("Hackberry Ltd", "2 Kiln Lane"),
+    }
+
+    matching = match_alone(read(values("Hack-berry", "1").model_copy(update=printed)))
+
+    assert matching.reasons == ("unknown_text", "supplier_uncertain")
 
 
 def test_a_copy_waits_for_a_first_one_that_is_matched_while_its_supplier_is_loaded(

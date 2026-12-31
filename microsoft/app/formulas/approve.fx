@@ -5,7 +5,8 @@ With({sent: Opened.id, title: "Invoice " & Coalesce(Opened.values.invoice_number
             Opened.review.purchase_order.version,
             Opened.review.supplier.version,
             Opened.review.rules_version,
-            ForAll(Filter(Reasons, accepted), code)
+            ForAll(Filter(Reasons, accepted), code),
+            Opened.review.texts_fingerprint
         )},
         IfError(answer.state,
             Set(Notice, "");

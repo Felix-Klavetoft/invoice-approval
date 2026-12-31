@@ -6,11 +6,12 @@ The matching runs when [a new invoice has been read](processing.md), and when a 
 
 ## What goes in
 
-`InvoiceValues` holds the supplier's name, the invoice number, the order number, the date, the currency, the lines, the tax and the total. Each of them can be missing. A value that was read has [a confidence](#the-confidence-of-a-value). Three more values say what happened to the file:
+`InvoiceValues` holds the supplier's name, the invoice number, the order number, the date, the currency, the lines, the tax and the total. Each of them can be missing. A value that was read has [a confidence](#the-confidence-of-a-value). Four more values say what happened to the file:
 
 - `bank_accounts` has the accounts that the file names, or nothing when they are not known.
 - `document_faults` has what is wrong with the file, or nothing when no one has checked.
 - `not_read` says that a reader was asked and gave no values, and why.
+- `other_texts` has the texts on the pages that no value, no label and not your own company [accounts for](reading.md#every-text-has-to-be-known). The supplier's name and address are among them. It is nothing when no reader read the invoice, or when an earlier version of the program did.
 
 Something that is not known is never taken as fine. It is a reason for a person.
 
@@ -73,6 +74,8 @@ The pick follows from the invoice's `id`. The database makes the `id` when the i
 | `check_not_finished` | `document_faults` names it, because the check of the file had not finished by the tenth try. [processing.md](processing.md#when-the-check-does-not-finish) says more |
 | `document_not_checked` | `document_faults` is not known |
 | `reader_cannot_read`, `reader_did_not_answer` | `not_read` says so. [processing.md](processing.md#when-the-reader-does-not-answer) says when |
+| `unknown_text` | `other_texts` has a text that is not saved for the supplier. [reading.md](reading.md#every-text-has-to-be-known) says which texts are known |
+| `texts_not_checked` | `other_texts` is not known |
 | `supplier_missing`, `invoice_number_missing`, `order_number_missing`, `date_missing`, `currency_missing`, `tax_missing`, `total_missing` | The value is missing |
 | `lines_missing` | The invoice has no line |
 | `line_value_missing` | A line has no description, quantity, unit price or amount |
@@ -80,6 +83,7 @@ The pick follows from the invoice's `id`. The database makes the `id` when the i
 | `line_value_unsure` | The same for a value in a line |
 | `invoice_number_unclear` | The number has no letter or digit, or has a letter, a digit or a combining accent outside ASCII, which can look like another number |
 | `supplier_unknown` | No saved supplier has the name on the invoice, or several have it and none of them is the order's. Letter case, spaces and punctuation do not count |
+| `supplier_uncertain` | Several saved suppliers have the name on the invoice, compared in the same way. It is given also when one of them is the order's |
 | `purchase_order_unknown` | No saved order has exactly this number |
 | `supplier_differs` | The order belongs to another supplier |
 | `currency_differs` | The order has another currency |
@@ -88,7 +92,7 @@ The pick follows from the invoice's `id`. The database makes the `id` when the i
 | `bank_account_not_known` | `bank_accounts` is not known or is empty |
 | `bank_account_differs` | The file names another account than the supplier's saved one, also when it names both. Spaces and the letter case of A to Z do not count |
 | `bank_account_changed` | Someone changed the supplier's saved account, and since the last change no person has approved an invoice from the supplier. An invoice that needs two people counts when the second has approved. One that went through on its own does not count. The first load of a supplier is not a change, but a change back to an earlier account is. The same account with other spaces, or with another letter case of A to Z, is no change, and [the rule for who may approve](approval.md#a-changed-bank-account) compares in the same way |
-| `line_not_on_order` | No line on the order has the same description. Letter case and the number of spaces do not count |
+| `line_not_on_order` | No line on the order has the same description. Letter case and the number of spaces do not count. This is also what keeps another text out of a description: a word more, and the line is not on the order |
 | `line_uncertain` | Several lines on the order have the same description, or several lines on the invoice belong to the same one |
 | `price_differs` | The amount of the line is more than `ROUNDING` from its quantity at the order's price |
 | `not_enough_left` | The quantity is larger than what is left on the order line. Several lines on the invoice for the same order line count together |
@@ -109,10 +113,11 @@ A rule that needs a missing value or an unknown record is left out, and the miss
 1. It locks the invoice, the invoice number, the order's number, the order, its lines and the suppliers, always in that order. Two matchings therefore wait for each other and cannot lock each other out. A change to the order or the supplier waits too, or is finished first and counts. One that waits more than 5 seconds for a lock gets [503](sign-in.md#the-answers) and saves nothing.
 2. It reads the confidence of each value from `value_sources`, for the version of the invoice that it has locked.
 3. It works out what is left: the quantity on the order line minus all rows for it in `purchase_order_line_uses`.
-4. It looks for a change of the supplier's account that no person has approved an invoice after. It does this after the supplier is locked, so a change that was saved while the matching waited counts.
-5. It saves the outcome in `matchings`, with the versions of the invoice, the order, the supplier and the rules.
-6. If the invoice goes through, it saves what it uses of each order line and the invoice becomes `approved`. Otherwise the invoice becomes `waiting_for_person` and uses nothing.
-7. It copies the order's `responsible` to the invoice, also when the order has none. An invoice without a saved order keeps the person it had.
+4. It compares `other_texts` with the name and the address of the supplier that it has locked. [A correction and an approval](approval.md) do the same, so what is saved at that moment counts.
+5. It looks for a change of the supplier's account that no person has approved an invoice after. It does this after the supplier is locked, so a change that was saved while the matching waited counts.
+6. It saves the outcome in `matchings`, with the versions of the invoice, the order, the supplier and the rules.
+7. If the invoice goes through, it saves what it uses of each order line and the invoice becomes `approved`. Otherwise the invoice becomes `waiting_for_person` and uses nothing.
+8. It copies the order's `responsible` to the invoice, also when the order has none. An invoice without a saved order keeps the person it had.
 
 If it stops before the transaction is saved, nothing is saved, and it can run again. An invoice that is already matched keeps its outcome, and `match_invoice` answers with it.
 

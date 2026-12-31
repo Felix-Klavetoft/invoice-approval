@@ -908,6 +908,18 @@
           "x-nullable": true,
           "description": "Why no reader could read the invoice. Empty when it was read.",
           "x-ms-summary": "Not read because"
+        },
+        "other_texts": {
+          "type": "array",
+          "x-nullable": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$"
+          },
+          "description": "The texts on the pages that no value, no label and not your own company accounts for. Those of the supplier are among them. Empty when they were not checked.",
+          "x-ms-summary": "Other texts"
         }
       }
     },
@@ -1096,6 +1108,8 @@
       "x-nullable": true,
       "required": [
         "reasons",
+        "unknown_texts",
+        "texts_fingerprint",
         "acceptable_reasons",
         "can_only_be_rejected",
         "rules_version",
@@ -1111,6 +1125,17 @@
           "items": { "$ref": "#/definitions/Reason" },
           "description": "Why a person has to decide. Send them with an approval.",
           "x-ms-summary": "Reasons"
+        },
+        "unknown_texts": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "The texts on the pages that the program does not know. The saved supplier does not account for them either.",
+          "x-ms-summary": "Unknown texts"
+        },
+        "texts_fingerprint": {
+          "type": "string",
+          "description": "Stands for exactly these unknown texts. Send it with an approval.",
+          "x-ms-summary": "Fingerprint of the unknown texts"
         },
         "acceptable_reasons": {
           "type": "array",
@@ -1282,6 +1307,33 @@
           "description": "The bank account of the supplier.",
           "x-ms-summary": "Bank account"
         },
+        "street": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "x-nullable": true,
+          "description": "The street of the supplier. Empty when it is not saved.",
+          "x-ms-summary": "Street"
+        },
+        "town": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "x-nullable": true,
+          "description": "The town of the supplier. Empty when it is not saved.",
+          "x-ms-summary": "Town"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+          "x-nullable": true,
+          "description": "The e-mail address of the supplier. Empty when it is not saved.",
+          "x-ms-summary": "E-mail"
+        },
         "id": {
           "type": "string",
           "format": "uuid",
@@ -1451,7 +1503,8 @@
         "purchase_order_version",
         "supplier_version",
         "rules_version",
-        "accepted_reasons"
+        "accepted_reasons",
+        "texts_fingerprint"
       ],
       "additionalProperties": false,
       "properties": {
@@ -1485,6 +1538,11 @@
           "items": { "$ref": "#/definitions/Reason" },
           "description": "Exactly the reasons that the person saw.",
           "x-ms-summary": "Accepted reasons"
+        },
+        "texts_fingerprint": {
+          "type": "string",
+          "description": "The fingerprint of the unknown texts that the person saw.",
+          "x-ms-summary": "Fingerprint of the unknown texts"
         }
       }
     },
@@ -1544,6 +1602,8 @@
         "document_not_checked",
         "reader_cannot_read",
         "reader_did_not_answer",
+        "unknown_text",
+        "texts_not_checked",
         "supplier_missing",
         "invoice_number_missing",
         "order_number_missing",
@@ -1563,6 +1623,7 @@
         "total_unsure",
         "invoice_number_unclear",
         "supplier_unknown",
+        "supplier_uncertain",
         "purchase_order_unknown",
         "supplier_differs",
         "currency_differs",

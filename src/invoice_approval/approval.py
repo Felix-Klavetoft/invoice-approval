@@ -1,3 +1,5 @@
+import hashlib
+import json
 from copy import deepcopy
 from datetime import date
 from typing import Annotated, NamedTuple, override
@@ -44,6 +46,7 @@ from invoice_approval.rules import (
     SavedRecords,
     WrittenDate,
     can_only_be_rejected,
+    find_unknown_texts,
     is_same_account,
     match,
     people_needed,
@@ -148,6 +151,7 @@ class Approval(Record):
     supplier_version: Version
     rules_version: Version
     accepted_reasons: frozenset[Reason]
+    texts_fingerprint: str
 
 
 class Rejection(Record):
@@ -176,6 +180,8 @@ class LineLeft(Record):
 
 class Review(Record):
     reasons: tuple[Reason, ...]
+    unknown_texts: tuple[str, ...]
+    texts_fingerprint: str
     acceptable_reasons: tuple[Reason, ...]
     can_only_be_rejected: bool
     rules_version: int
@@ -214,6 +220,7 @@ class Comparison(NamedTuple):
     invoice: LockedInvoice
     saved: SavedRecords
     outcome: Match
+    unknown_texts: tuple[str, ...]
 
 
 def list_waiting(
@@ -297,6 +304,8 @@ def review(connection: psycopg.Connection, invoice: LockedInvoice) -> Review:
     reasons = comparison.outcome.reasons
     return Review(
         reasons=reasons,
+        unknown_texts=comparison.unknown_texts,
+        texts_fingerprint=fingerprint(comparison.unknown_texts),
         acceptable_reasons=tuple(
             reason for reason in reasons if reason in A_PERSON_MAY_ACCEPT
         ),
@@ -324,6 +333,7 @@ def correct_invoice(
         **correction.values.model_dump(),
         bank_accounts=found.bank_accounts,
         document_faults=found.document_faults,
+        other_texts=found.other_texts,
     )
     connection.execute(
         "UPDATE invoices SET read_values = %s, state = 'read' WHERE id = %s",
@@ -359,9 +369,9 @@ def approve_invoice(
     refuse_a_number_without_letters(connection, invoice.values().invoice_number)
     supplier = comparison.saved.supplier
     refuse_who_changed_the_account(connection, supplier.id if supplier else None)
-    save_approval(connection, comparison)
-    approvals = len(approved_by(connection, comparison))
-    if approvals >= people_needed(invoice.values()):
+    needed = people_needed(invoice.values())
+    save_approval(connection, comparison, needed)
+    if len(approved_by(connection, comparison)) >= needed:
         approve(connection, invoice_id, comparison.saved, comparison.outcome.uses)
     return read_decided(connection, invoice_id)
 
@@ -421,7 +431,16 @@ def lock_invoice(
 def compare(connection: psycopg.Connection, invoice: LockedInvoice) -> Comparison:
     values = invoice.values()
     saved = lock_records(connection, invoice.id, values)
-    return Comparison(invoice, saved, match(values, saved, A_PERSON_MAY_ACCEPT))
+    return Comparison(
+        invoice,
+        saved,
+        match(values, saved, A_PERSON_MAY_ACCEPT),
+        find_unknown_texts(values, saved.supplier),
+    )
+
+
+def fingerprint(texts: tuple[str, ...]) -> str:
+    return hashlib.sha256(json.dumps(texts).encode()).hexdigest()
 
 
 def refuse_unless_as_seen(comparison: Comparison, approval: Approval) -> None:
@@ -439,6 +458,9 @@ def refuse_unless_as_seen(comparison: Comparison, approval: Approval) -> None:
         or approval.rules_version != RULES_VERSION
     ):
         message = "The order, the supplier or the rules have changed. Open it again."
+        raise NotAcceptedError(message)
+    if approval.texts_fingerprint != fingerprint(comparison.unknown_texts):
+        message = "The texts that are not known have changed. Open it again."
         raise NotAcceptedError(message)
     if approval.accepted_reasons != frozenset(reasons):
         message = f"Name exactly these reasons: {', '.join(reasons) or 'none'}."
@@ -483,22 +505,29 @@ def refuse_who_changed_the_account(
         raise NotAcceptedError(message)
 
 
-def save_approval(connection: psycopg.Connection, comparison: Comparison) -> None:
-    saved = connection.execute(
+def save_approval(
+    connection: psycopg.Connection,
+    comparison: Comparison,
+    needed: int,
+) -> None:
+    people = approved_by(connection, comparison)
+    if read_caller(connection) in people:
+        if len(people) >= needed:
+            return
+        message = "You have already approved this version. Another person has to."
+        raise NotAcceptedError(message)
+    connection.execute(
         """
         INSERT INTO approvals (invoice_id, invoice_version, purchase_order_id,
             purchase_order_version, supplier_id, supplier_version, rules_version,
-            accepted_reasons)
+            accepted_reasons, accepted_texts)
         VALUES (%(invoice_id)s, %(invoice_version)s, %(purchase_order_id)s,
             %(purchase_order_version)s, %(supplier_id)s, %(supplier_version)s,
-            %(rules_version)s, %(accepted_reasons)s)
-        ON CONFLICT ON CONSTRAINT approved_once_by_each_person DO NOTHING
+            %(rules_version)s, %(accepted_reasons)s,
+            %(accepted_texts)s)
         """,
         versions_of(comparison),
     )
-    if saved.rowcount == 0:
-        message = "You have already approved this version. Another person has to."
-        raise NotAcceptedError(message)
 
 
 def approved_by(
@@ -514,8 +543,9 @@ def approved_by(
             AND supplier_id = %(supplier_id)s
             AND supplier_version = %(supplier_version)s
             AND rules_version = %(rules_version)s
-            AND accepted_reasons = %(accepted_reasons)s::text[]
-        ORDER BY id
+            AND accepted_reasons @> %(accepted_reasons)s::text[]
+            AND accepted_texts @> %(accepted_texts)s::text[]
+        GROUP BY who ORDER BY min(id::text)
         """,
         versions_of(comparison),
     )
@@ -533,13 +563,14 @@ def versions_of(comparison: Comparison) -> dict[str, object]:
         "supplier_version": None if supplier is None else supplier.version,
         "rules_version": RULES_VERSION,
         "accepted_reasons": list(comparison.outcome.reasons),
+        "accepted_texts": list(comparison.unknown_texts),
     }
 
 
 def read_supplier(connection: psycopg.Connection, supplier_id: UUID) -> SavedSupplier:
     [supplier] = connection.cursor(row_factory=class_row(SavedSupplier)).execute(
         """
-        SELECT id, version, supplier_number, name, bank_account
+        SELECT id, version, supplier_number, name, bank_account, street, town, email
         FROM suppliers WHERE id = %s
         """,
         [supplier_id],

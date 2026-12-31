@@ -12,6 +12,10 @@ lazy from collections.abc import Mapping, Sequence
 from pydantic import TypeAdapter, ValidationError
 
 from invoice_approval.reading.document_check import check_document
+from invoice_approval.reading.known_text import (
+    OwnCompany,
+    find_other_texts,
+)
 from invoice_approval.reading.reader import (
     Companies,
     InvoiceReading,
@@ -50,6 +54,7 @@ lazy from invoice_approval.sample_invoices.reading_report.scores import CheckedI
 
 PROGRAM = "python -m invoice_approval.sample_invoices.reading_report"
 SAMPLE = TypeAdapter(SampleAnswers)
+OWN = OwnCompany((BUYER.name,), (f"{BUYER.street}, {BUYER.town}",))
 TOO_SLOW = (WhyNotRead.GATEWAY_SLOW, WhyNotRead.FOUNDRY_SLOW)
 EXIT_CODE_WHEN_STOPPED = 130
 
@@ -146,7 +151,7 @@ def _load(folder: Path, *, is_held_back: bool) -> Samples:
         raise SamplesError(message)
     _check_layouts({sample.layout for sample in answers}, is_held_back=is_held_back)
     return Samples(
-        Companies((BUYER.name,), tuple(supplier.name for supplier in suppliers)),
+        Companies(OWN.names, tuple(supplier.name for supplier in suppliers)),
         Register.of(suppliers, orders),
         tuple(answers),
         pdfs,
@@ -251,14 +256,19 @@ def _check(
     progress: Progress,
 ) -> CheckedInvoice:
     result = progress.attempts[sample.file].result
+    pdf = samples.pdfs[sample.file]
+    other_texts: tuple[str, ...] | None = None
     try:
-        of_the_file = check_document(samples.pdfs[sample.file])
+        of_the_file = check_document(pdf)
+        if isinstance(result, InvoiceReading):
+            other_texts = find_other_texts(pdf, result, of_the_file.bank_accounts, OWN)
     except NotFinishedError as error:
         sys.exit(
             f"{sample.file} was not checked. {error.why.message} What was read is "
             "saved. Run the same command again to go on.",
         )
-    return check(sample, result, samples.register.decide(result, of_the_file))
+    decision = samples.register.decide(result, of_the_file, other_texts)
+    return check(sample, result, decision)
 
 
 if __name__ == "__main__":

@@ -15,7 +15,8 @@ SCREENS = ("WaitingScreen", "InvoiceScreen", "CorrectionScreen")
 WORDS_OF_THE_HOST = """
     DisplayMode: {Edit: "Edit", Disabled: "Disabled"},
     FontWeight: {Bold: "Bold"},
-    ImagePosition: {Fit: "Fit"}
+    ImagePosition: {Fit: "Fit"},
+    Overflow: {Scroll: "Scroll"}
 """
 VARIABLES = {
     "App": '{ActiveScreen: ""}',

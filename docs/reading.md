@@ -89,7 +89,7 @@ The tax and the total are found together or not at all. If the model leaves one 
 - An amount at a label such as `Amount due` or `Balance due` is the total.
 - The page has no mark of a credit that the code knows: `-25.00`, `25.00-`, `(25.00)`, `CR 25.00` or `25.00 CR`, the same around a whole amount that stands alone in its text, such a mark alone in a cell, or the words `credit note`. The rule above notices any other mark that stands in the same text as the number. Outside that rule, a mark can be overlooked. A code after the number hides it, as in `-60 GBP`, `(60 GBP)`, `60 GBP CR` and `(60.00 GBP)`, and so does a mark that is a word in the label, as in `Refund | 60 GBP`. Each of these looks like any amount of 60, which is enough under the total but not above it.
 
-So an invoice with freight, a discount after the items, a deposit, rounding or an earlier balance in its sums goes to a person, unless that amount stands above the total and is as large as one of the sums, or is written in a way that these rules overlook, such as `Deposit | 25` outside the column of the sums. A VAT summary under the total goes to a person, and so does one above it with several net amounts in a column of their own. A page that says `credit note` goes to a person too.
+So the tax and the total are missing on an invoice with freight, a discount after the items, a deposit, rounding or an earlier balance in its sums, unless that amount stands above the total and is as large as one of the sums, or is written in a way that these rules overlook, such as `Deposit | 25` outside the column of the sums. Such an invoice goes to a person too, because [every text has to be known](#every-text-has-to-be-known). A VAT summary under the total goes to a person, and so does one above it with several net amounts in a column of their own. A page that says `credit note` goes to a person too.
 
 ### Weak labels
 
@@ -137,6 +137,70 @@ A row in the item table with a number that the code cannot read stays as a line,
 | `two_readings` | The printed text can be read in two ways, such as `03/04/2026`, `14/03/26` or `1,360` |
 | `contradiction` | The page shows several values, such as two different invoice numbers |
 | `does_not_add_up` | The page has an amount at a label for tax or total, but the sums do not prove it |
+
+## Every text has to be known
+
+An invoice goes through without a person only when the program can account for every text on every page. [known_text.py](../src/invoice_approval/reading/known_text.py) looks at each piece of text after the reader is done, whichever reader read it. It takes the piece whole and as it is printed. One that is not in this table gives the invoice the reason `unknown_text`, and the person sees the text itself. The supplier's own texts are compared later, [when the invoice is decided](matching.md#one-step-in-the-database).
+
+| Known text | What it has to be |
+| --- | --- |
+| A label with its value | A label from the list below, with the value that was read right after it, to the right of it or just below it. The label and the value can stand in one piece, as in `Invoice number: BP-17` |
+| A value | One that stands at such a label. The same value printed again at a label is known. Another value there is not. The next table says what can count as a value |
+| The sum of the goods | At `Subtotal` or `Goods`, exactly the sum of the lines that were read |
+| The tax rate | `Tax 20%`, `Tax at 20%` or `Tax (20%)`. The rate has to give the tax from the sum of the goods, to half a cent |
+| The supplier | Its name, street, town or e-mail address, or the street and the town with a comma between them. They have to be saved for the one supplier that the invoice is matched to |
+| Your own company | A name from `--own-name`, or an address from `--own-address`. One line of the address is enough, or several lines after each other with a comma between them |
+| The item table | A heading from the list below, and each cell that was read as a quantity, a price or an amount, or together as in `5 @ 3.40` |
+| A description | The one that was read. The [matching](matching.md#the-reasons) takes it only when an order line has exactly the same words |
+| An item code | Three capital letters, a dash and three digits, such as `LMP-101`. One for each item, under the heading `Item` or `Item code`, or just left of the description in a table without headings |
+| A fixed phrase | `Invoice`, `*** INVOICE ***`, `Goods delivered`, a row of 20 dashes or more, and a page number that fits, such as `Page 1 of 2`, `1 / 2` or `Sheet 1/2` |
+
+What was read as a value is known only when something limits its text. The whole piece has to be the value, and not a part of it:
+
+| Value | What limits it |
+| --- | --- |
+| Invoice number, order number | One piece of A to Z, digits, `-` and `/`, with a digit. After the first digit, each letter has a digit right after it, so no two letters stand next to each other there. `BP-17`, `17-B204`, `B17/204` and `PE26-3007` are known. `BP-17 COPY`, `BP-17-CANCELLED`, `BP-17VOID2` and `BP-17A` are not. The order number also has to be a saved order |
+| Date | Read whole as one date |
+| Currency | The code, which also has to be the order's |
+| Goods, tax, total, unit price, amount | Read whole as one amount, with a currency beside it at the most. The sums and the order's prices also have to agree |
+| Quantity | Read whole as one number, and not more than what is left on the order |
+| Bank account | The accounts that the file names, which have to be the one that is saved for the supplier |
+| Description | The words of an order line |
+
+Letter case and the number of spaces do not count in labels, headings, phrases, names and addresses. Everything else does, such as a full stop or a word more.
+
+These are the labels. A colon after them does not count:
+
+| For | Labels |
+| --- | --- |
+| The invoice number | `Invoice number`, `Invoice no.`, `Our ref` |
+| The order number | `Purchase order`, `Your order`, `Your P.O.` |
+| The date | `Invoice date`, `Issued`, `Date of invoice` |
+| The date to pay | `Payment due`, `Due`, `Pay before`. Any date is known there |
+| The currency | `Currency` |
+| The total | `Total`, `Total due`, `Amount to pay` |
+| The bank account | `Please pay to bank account`, `Pay to account`, `Into account` |
+| The companies | `From`, `Bill to`, `Billed to`, `To` |
+
+These are the headings: `Item`, `Item code`, `Description`, `Quantity`, `Qty`, `Unit price`, `Price each` and `Amount`.
+
+The lists are the wordings of the three layouts of the sample invoices. They are shorter than the lists of labels that can give a value, so an invoice can be read in full and still go to a person. Some examples:
+
+- **A greeting, a phone number, a VAT number, payment terms** or a note such as `Cancelled` is not known. An invoice with one of them always goes to a person.
+- **A value that was not found** is not known either, and neither is its label. An invoice with a missing value therefore often has this reason too. The text stays unknown after a correction, so the person accepts it in [the approval](approval.md#approving).
+- **An address that is not saved** is not known. Neither is a name that is written with other signs or spaces than the saved one, such as `BirchPaper` for `Birch Paper`.
+- **An invoice that no reader could read**, or that an earlier version of the program read, has no list of texts. It gets the reason `texts_not_checked`, and a person has to look for more than the values on the page.
+
+### What can still go through
+
+The program knows texts, not what they mean together. Look at the document before you pay. These are known to be missed:
+
+- **A second number in the form and the place of an item code.** `ABC-123` just left of the description, in a table without another code in that row, is taken for a code.
+- **A word that is a part of a number**, before its digits and without a space, such as `VOIDBP-17`. No list of words is searched. The same goes for a mark after it that is made of digits, or of single letters with a digit after each, such as `BP-17-C2`. The other way round, a right number with a word after its first digit, such as `2026-INV-14`, is never known, so an invoice with one always goes to a person.
+- **A picture so pale that a person hardly sees it.** [The check of the file](document-check.md#what-it-does-not-notice) stops a picture that it can see, but not one that differs too little from the paper.
+- **A sign made of lines**, and what another program than PDFium shows. [document-check.md](document-check.md#what-it-does-not-notice) says more.
+- **A wrong date to pay.** Any date is known at `Payment due`, because nothing saved says when an invoice is due.
+- **Words that are already on your order, in the supplier register or in your own address.** They are known because you saved them, whatever they say.
 
 ## When nothing is read
 

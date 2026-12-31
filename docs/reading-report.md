@@ -54,7 +54,7 @@ Each cell of a line item is one value. A line in the reading belongs to the corr
 
 **The levels.** A proposal that was turned down is right when it, or a part of it between two `|`, says the same as the correct answer. A value without a proposal is in no level. With `--reader foundry`, a value that the page does not have at the place that Foundry gives has no proposal. A proposal in a line that the correct answers lack is not counted.
 
-**Without a person.** The program checks the PDF file, takes the order from `purchase_orders.json` and runs [the rules for matching](matching.md) on each invoice alone. It uses no database. Duplicates, what earlier invoices have used of an order and a changed bank account are therefore not part of it. An invoice that would go through has something wrong when not every value in it is right.
+**Without a person.** The program checks the PDF file, takes the order from `purchase_orders.json` and runs [the rules for matching](matching.md) on each invoice alone. The street, town and e-mail address of each supplier come from `suppliers.json`, and your own company is the buyer of the sample invoices. It uses no database. Duplicates, what earlier invoices have used of an order and a changed bank account are therefore not part of it. An invoice that would go through has something wrong when not every value in it is right.
 
 **The largest real share.** When none of N values is wrong, the last column has 1 − 0.05^(1/N), which is about 3/N. If the real share of mistakes were larger, a run without a mistake would happen less than one time in twenty.
 

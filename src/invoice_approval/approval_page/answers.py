@@ -112,6 +112,8 @@ class Supplier(BaseModel):
 
 class Review(BaseModel):
     reasons: tuple[str, ...]
+    unknown_texts: tuple[str, ...]
+    texts_fingerprint: str
     acceptable_reasons: tuple[str, ...]
     can_only_be_rejected: bool
     rules_version: int

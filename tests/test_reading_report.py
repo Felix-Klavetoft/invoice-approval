@@ -259,6 +259,7 @@ def test_the_report_shows_how_often_each_level_is_right_and_what_goes_through(
     [_, decisions] = report.split("\n## Without a person\n")
     assert rows_of(decisions, "Why the others go to a person") == [
         ["`total_too_large`", "3", "3"],
+        ["`unknown_text`", "1", "0"],
         *[
             [f"`{name}_missing`", "1", "0"]
             for name in ("invoice_number", "currency", "tax", "total")

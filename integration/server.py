@@ -51,11 +51,13 @@ def pull_image() -> None:
 
 
 class Server:
-    def __init__(self) -> None:
-        self.container = os.environ.get(
+    def __init__(self, database_files: Path, suffix: str) -> None:
+        name = os.environ.get(
             "INTEGRATION_CONTAINER",
             f"invoice-approval-{os.getpid()}",
         )
+        self.container = f"{name}{suffix}"
+        self.database_files = database_files
         self.admin_password = secrets.token_hex(16)
         self.service_password = secrets.token_hex(16)
         self.port = 0
@@ -67,7 +69,7 @@ class Server:
             f"--name={self.container}",
             "--publish=127.0.0.1::5432",
             "--memory=512m",
-            f"--volume={ROOT / 'database'}:/docker-entrypoint-initdb.d:ro",
+            f"--volume={self.database_files}:/docker-entrypoint-initdb.d:ro",
             f"--env=POSTGRES_DB={DATABASE}",
             "--env=POSTGRES_PASSWORD",
             "--env=CORE_SERVICE_PASSWORD",
@@ -121,8 +123,11 @@ class Server:
 
 
 @contextmanager
-def running_server() -> Generator[Server]:
-    server = Server()
+def running_server(
+    database_files: Path = ROOT / "database",
+    suffix: str = "",
+) -> Generator[Server]:
+    server = Server(database_files, suffix)
     server.create()
     try:
         server.start()

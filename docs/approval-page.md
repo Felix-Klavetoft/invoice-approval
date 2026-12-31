@@ -55,7 +55,7 @@ The program ends with exit code 1 when no core service answers, and when the cor
 | Page | What it shows |
 | --- | --- |
 | Waiting invoices | Number, supplier, total, date, how long the invoice has waited, and up to three of the reasons from its last matching |
-| An invoice | One page of the file at a time, the values with their sources, the lines, the reasons as they are now, the order with what is left of each line, the bank account beside the supplier's saved one, and the history |
+| An invoice | One page of the file at a time, the values with their sources, the lines, the reasons as they are now, each text that the program does not know, the order with what is left of each line, the bank account beside the supplier's saved one, and the history |
 | Correct the values | The same page of the file beside a form with the values and the lines |
 | Files not accepted | The attached files that were refused, 100 at a time. Only people with `Invoices.ReadAll` see this page |
 
@@ -81,7 +81,7 @@ The page has no suggestion for the tax, the total, the lines or the bank account
 ## Deciding
 
 - **Correct.** Write what the page shows, and leave a field empty when the value is not there. A line that is marked **Remove** or has only empty fields is left out. When the core cannot save a value, nothing is saved, and the form says how to write it. A new order number can make somebody else responsible for the invoice, or nobody. If you can then no longer see the invoice, you come to the list, which says so. `vera` sees every invoice, and stays on it.
-- **Approve.** Tick each reason that you accept. The approval applies to the versions that the page showed. If one of them has changed, the core refuses, and you see the invoice as it is now. There is no button when a reason has to be solved first, and the page says so when [the invoice can only be rejected](approval.md#approving).
+- **Approve.** Tick each reason that you accept. The approval applies to the versions, the reasons and the unknown texts that the page showed. If one of them has changed, the core refuses, and you see the invoice as it is now. When [enough people have approved](approval.md#two-people) but the invoice still waits, the page says so, and one of them approves it once more. There is no button when a reason has to be solved first, and the page says so when [the invoice can only be rejected](approval.md#approving).
 - **Reject.** Write a reason. A rejected invoice cannot be opened again for a decision.
 
 If the core does not answer a decision in 30 seconds, the page says that the decision may have been saved. Open the invoice again to see.

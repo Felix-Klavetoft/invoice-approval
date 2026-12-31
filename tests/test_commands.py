@@ -141,6 +141,7 @@ from invoice_approval.processing.step import Outcome
 
 numbers = count()
 program.process_next = lambda *_: Outcome(UUID(int=next(numbers)), "approved")
+program.require_upgraded = lambda *_: None
 program.main(["--own-name", "Halvermere Workshops Ltd"])
 """
 

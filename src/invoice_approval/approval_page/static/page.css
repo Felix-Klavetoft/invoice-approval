@@ -470,6 +470,19 @@ main.desk {
 	content: "";
 }
 
+.unknown {
+	margin: 0.25rem 0 0.4rem;
+}
+
+.unknown li {
+	font-weight: 500;
+	overflow-wrap: anywhere;
+}
+
+.unknown li::before {
+	content: none;
+}
+
 .facts .reasons {
 	margin-bottom: 0.75rem;
 }

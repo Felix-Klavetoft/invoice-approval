@@ -83,6 +83,9 @@ class Supplier(Record):
     supplier_number: Text
     name: Text
     bank_account: Text
+    street: Text | None = None
+    town: Text | None = None
+    email: Text | None = None
 
 
 class SavedSupplier(Supplier):
@@ -91,6 +94,9 @@ class SavedSupplier(Supplier):
     supplier_number: SavedText
     name: SavedText
     bank_account: SavedText
+    street: SavedText | None = None
+    town: SavedText | None = None
+    email: SavedText | None = None
 
 
 class PurchaseOrderLine(Record):
@@ -169,18 +175,27 @@ def load_supplier(
 ) -> SavedSupplier:
     connection.execute(
         """
-        INSERT INTO suppliers (supplier_number, name, bank_account)
-        VALUES (%(supplier_number)s, %(name)s, %(bank_account)s)
+        INSERT INTO suppliers AS saved
+            (supplier_number, name, bank_account, street, town, email)
+        VALUES (%(supplier_number)s, %(name)s, %(bank_account)s, %(street)s, %(town)s,
+            %(email)s)
         ON CONFLICT (supplier_number) DO UPDATE
-        SET name = excluded.name, bank_account = excluded.bank_account
-        WHERE NOT %(keep_saved)s AND (suppliers.name, suppliers.bank_account)
-            IS DISTINCT FROM (excluded.name, excluded.bank_account)
+        SET name = excluded.name, bank_account = excluded.bank_account,
+            street = excluded.street, town = excluded.town, email = excluded.email
+        WHERE (saved.name, saved.bank_account, saved.street, saved.town, saved.email)
+            IS DISTINCT FROM (excluded.name, excluded.bank_account, excluded.street,
+                excluded.town, excluded.email)
+            AND (NOT %(keep_saved)s OR (
+                (saved.name, saved.bank_account)
+                    = (excluded.name, excluded.bank_account)
+                AND num_nonnulls(saved.street, saved.town, saved.email) = 0
+            ))
         """,
         supplier.model_dump() | {"keep_saved": keep_saved},
     )
     [saved] = connection.cursor(row_factory=class_row(SavedSupplier)).execute(
         """
-        SELECT id, version, supplier_number, name, bank_account
+        SELECT id, version, supplier_number, name, bank_account, street, town, email
         FROM suppliers WHERE supplier_number = %s
         """,
         [supplier.supplier_number],

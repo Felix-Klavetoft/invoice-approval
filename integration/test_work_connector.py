@@ -46,7 +46,7 @@ def connector(port: int, tmp_path: Path) -> Iterator[PowerFx]:
 def decisions(invoice_id: UUID, version: int) -> list[str]:
     return [
         f'Work.CorrectInvoice("{invoice_id}", {version}, {NOTHING_READ})',
-        f'Work.ApproveInvoice("{invoice_id}", {version}, 1, 1, 1, [])',
+        f'Work.ApproveInvoice("{invoice_id}", {version}, 1, 1, 1, [], "")',
         f'Work.RejectInvoice("{invoice_id}", {version}, "Never ordered")',
     ]
 
@@ -160,7 +160,7 @@ def test_an_approval_names_what_the_person_saw(
         f"""
         With(Work.OpenInvoice("{invoice_id}"), Work.ApproveInvoice(
             id, version, review.purchase_order.version, review.supplier.version,
-            review.rules_version, review.reasons
+            review.rules_version, review.reasons, review.texts_fingerprint
         ))
         """,
     )

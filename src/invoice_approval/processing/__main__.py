@@ -7,9 +7,15 @@ lazy from collections.abc import Sequence
 
 import psycopg
 
-from invoice_approval.database import NO_ANSWER, transaction
+from invoice_approval.database import (
+    NO_ANSWER,
+    NotUpgradedError,
+    require_upgraded,
+    transaction,
+)
 from invoice_approval.processing.step import CALLER, process_next
 from invoice_approval.processing.turns import count_left
+from invoice_approval.reading.known_text import OwnCompany
 from invoice_approval.reading.reader import Companies, CompaniesError
 from invoice_approval.reading.readers import add_reader_option, connect
 from invoice_approval.reading.settings import SettingsError
@@ -32,6 +38,14 @@ def main(arguments: Sequence[str] | None = None) -> None:
         help="the name of your own company as invoices print it, which is never "
         "the supplier. Repeat the option for each name",
     )
+    parser.add_argument(
+        "--own-address",
+        action="append",
+        default=[],
+        help="the address of your own company as invoices print it, with a comma "
+        "between the lines. An invoice that prints an address you have not given goes "
+        "to a person. Repeat the option for each address",
+    )
     add_reader_option(parser)
     parser.add_argument(
         "--keep-going",
@@ -39,38 +53,41 @@ def main(arguments: Sequence[str] | None = None) -> None:
         help="look for new invoices until you stop the program",
     )
     options = parser.parse_args(arguments)
-    own_names = tuple(options.own_name)
+    own = OwnCompany(tuple(options.own_name), tuple(options.own_address))
     try:
         reader = connect(options.reader, os.environ).reader
-        Companies(own_names, ())
+        Companies(own.names, ())
     except (SettingsError, CompaniesError) as error:
         parser.error(str(error))
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         if options.keep_going:
-            keep_going(reader, own_names)
+            keep_going(reader, own)
         else:
-            has_put_off = process_all(reader, own_names)
+            has_put_off = process_all(reader, own)
             say_what_is_left(has_put_off=has_put_off)
     except psycopg.OperationalError as error:
         sys.exit(f"{NO_ANSWER} {error}")
+    except NotUpgradedError as error:
+        sys.exit(str(error))
     except KeyboardInterrupt:
         sys.stderr.write("Stopped.\n")
         sys.exit(EXIT_CODE_WHEN_STOPPED)
 
 
-def keep_going(reader: Reader, own_names: tuple[str, ...]) -> None:
+def keep_going(reader: Reader, own: OwnCompany) -> None:
     while True:
         try:
-            process_all(reader, own_names)
+            process_all(reader, own)
         except psycopg.OperationalError as error:
             sys.stderr.write(f"The database does not answer. {error}\n")
         time.sleep(SECONDS_BETWEEN_LOOKS)
 
 
-def process_all(reader: Reader, own_names: tuple[str, ...]) -> bool:
+def process_all(reader: Reader, own: OwnCompany) -> bool:
+    require_upgraded(CALLER)
     has_put_off = False
-    while outcome := process_next(reader, own_names):
+    while outcome := process_next(reader, own):
         sys.stdout.write(f"{outcome.invoice_id}: {outcome.about}\n")
         sys.stdout.flush()
         if outcome.settings_are_wrong:

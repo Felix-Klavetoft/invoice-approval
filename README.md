@@ -8,6 +8,8 @@ Invoices come in by e-mail. An open model that you run yourself reads each one, 
 
 This is a real run with the open model `Qwen3-4B-Instruct-2507`, also as [a video that you can pause](docs/images/whole-way.mp4). The wait while the model reads the two invoices is cut. The arrow shows where the mouse is. [The report](docs/reports/whole-way-2026-12-29.md) has each command and what it printed.
 
+The video shows an earlier version. The command that reads the invoices now also has `--own-address`, and the person ticks one more reason, for a text that the program does not know.
+
 ## What to expect today
 
 | Sample invoices | Every value right | Would go through without a person | Wrong values |
@@ -17,6 +19,7 @@ This is a real run with the open model `Qwen3-4B-Instruct-2507`, also as [a vide
 
 - **In a layout it was not built for, expect every invoice to go to a person.** 14 of the 100 could not be read at all. For the others, the person gets [what the model read](docs/approval-page.md#what-the-model-proposed) for up to five missing values, to confirm or not.
 - **Only invoices in the Liberation fonts can go through on their own today.** Expect most invoices from real suppliers to go to a person until [their fonts are added](docs/document-check.md#fonts).
+- **Every text on the page has to be known.** An invoice with a greeting, a phone number, payment terms or any other text of its own goes to a person, who sees which text it is. [reading.md](docs/reading.md#every-text-has-to-be-known) has the whole list of what is known.
 - **No mistake in 55 invoices does not mean that there are none.** The real share can still be about 5 %.
 - An invoice of 5000 or more always goes to a person, and one of 10000 or more needs [two people](docs/approval.md#two-people). After a correction, the corrected total counts.
 - It reads PDF files with text, in English and in one currency for each order. A scan goes to a person.
@@ -42,8 +45,9 @@ flowchart LR
 1. The core service saves the e-mail and its PDF files. The same e-mail twice, or the same file under another name, gives one invoice.
 2. The processing checks the file for hidden text, other bank accounts, credit notes and payments that are already made.
 3. The model reads the values. **The page decides, not the model.** A value counts only when the page shows it [where it should be](docs/reading.md#when-a-value-has-a-source). For most values that is at a label. The supplier has to be a name in your supplier register, and can stand first on the page without a label. The tax and the total count only when they add up with the lines. A value that fails is missing, and a missing value sends the invoice to a person. A line whose quantity times its price differs from its amount by more than half a cent keeps its values, with [low confidence](docs/matching.md#the-confidence-of-a-value), and sends the invoice to a person too.
-4. The rules compare the invoice with the order, the supplier's saved bank account and what is left to invoice. [matching.md](docs/matching.md) has all of them.
-5. A person decides about the rest. An approval applies to the exact versions that the person saw, and the history keeps who did what.
+4. Then the program goes through every text on every page. Each one has to be a value that was read, a label for it, the name or address of the supplier or of your own company, or one of a few fixed phrases. [Any other text](docs/reading.md#every-text-has-to-be-known) sends the invoice to a person.
+5. The rules compare the invoice with the order, the supplier's saved bank account and what is left to invoice. [matching.md](docs/matching.md) has all of them.
+6. A person decides about the rest. An approval applies to the exact versions, reasons and unknown texts that the person saw, and the history keeps who did what.
 
 ## Try it
 
@@ -69,14 +73,14 @@ You need macOS or Linux, [uv](https://docs.astral.sh/uv/), [Docker](https://docs
 3. Read the invoices and match them with their orders:
 
    ```
-   READING_FOUNDRY_ENDPOINT=http://127.0.0.1:8020 READING_FOUNDRY_KEY=simulated-key uv run --env-file .env python -m invoice_approval.processing --own-name "Halvermere Workshops Ltd" --reader foundry
+   READING_FOUNDRY_ENDPOINT=http://127.0.0.1:8020 READING_FOUNDRY_KEY=simulated-key uv run --env-file .env python -m invoice_approval.processing --own-name "Halvermere Workshops Ltd" --own-address "7 Tidemill Lane, ZZ-20455 Corrandale" --reader foundry
    ```
 
-   One invoice is `approved`. The other is `waiting_for_person`, with the reasons `line_value_missing` and `total_too_large`.
+   One invoice is `approved`. The other is `waiting_for_person`, with the reasons `unknown_text`, `line_value_missing` and `total_too_large`.
 
 4. Open http://127.0.0.1:8010, sign in as `vera` and open the invoice `PE26-3041`.
    - Choose **Correct the values**. The third line has no unit price. Write `87.16`, as on the page, and save.
-   - Tick that the total is too large to go through without a person, and choose **Approve the invoice**.
+   - The page still lists `87.16` as a text that the program does not know, because the reader did not find it. Tick that reason, tick that the total is too large to go through without a person, and choose **Approve the invoice**.
 
 5. Write the approved invoices to files:
 
@@ -115,7 +119,7 @@ The model runs on your own computer, behind the gateway of [local-llm-platform](
 3. Follow steps 1 to 5 of [Try it](#try-it), with this command in step 3:
 
    ```
-   uv run --env-file .env --env-file .env.gateway python -m invoice_approval.processing --own-name "Halvermere Workshops Ltd"
+   uv run --env-file .env --env-file .env.gateway python -m invoice_approval.processing --own-name "Halvermere Workshops Ltd" --own-address "7 Tidemill Lane, ZZ-20455 Corrandale"
    ```
 
    An invoice that has been read before is not read again. If you have tried the simulated reader, hand in other sample invoices. Or do step 6 of Try it first, also the command that deletes the invoices, and start again.
@@ -134,12 +138,31 @@ The model answered [48 questions about sample invoices](docs/status-agent.md#the
 
 ## Use your own invoices
 
-1. Load [your suppliers and orders](docs/core-service.md), with the bank account that you have saved for each supplier.
+1. Load [your suppliers and orders](docs/core-service.md), with the bank account, street, town and e-mail address of each supplier, written as on its invoices.
 2. Save each e-mail as an `.eml` file in the folder `inbox`.
-3. Give the name of your own company with `--own-name`, so that it never counts as the supplier.
+3. Give the name of your own company with `--own-name`, so that it never counts as the supplier, and its address with `--own-address`, with a comma between the lines of the address. Without the address, every invoice that shows it goes to a person.
 4. Let a program that picks up the exported files go by the invoice's id, which is the name of the file. After a stop at the wrong moment, the export writes [the same file once more](docs/approval.md#the-export), with the same name and content. Run that program as the same user as the export, because no other user can read the files.
 
+**Look at the document before you pay.** The program knows texts, not what they mean together. [What can still go through](docs/reading.md#what-can-still-go-through) has what it can miss.
+
 Read [What to expect today](#what-to-expect-today) first. There is no sign-in for real people on the approval page, so use it on one computer only.
+
+### After an update
+
+A database from an earlier version needs new columns. `scripts/start.sh` adds them, and nothing that is saved is lost. If you start the parts yourself, run this once while the database is up, before you start the core service:
+
+```
+scripts/upgrade-database.sh
+```
+
+Until each supplier has its street, town and e-mail address, and the processing has `--own-address`, every invoice that shows them goes to a person. `scripts/start.sh` also fills them in for the sample suppliers. For your own, [load the supplier again](docs/core-service.md) with them:
+
+```
+TOKEN=$(uv run python -m invoice_approval.local_issuer vera)
+curl http://127.0.0.1:8000/suppliers --oauth2-bearer "$TOKEN" --json '{"supplier_number": "S-1", "name": "Birch Paper Ltd", "bank_account": "GB00 TEST 0001", "street": "2 Kiln Lane", "town": "Sorrel", "email": "billing@birch.example"}'
+```
+
+An invoice that already waits keeps waiting for a person. The page then says that its texts were not checked, so read the whole document. If one of [two people](docs/approval.md#two-people) approved it before the update, both have to approve it again. [database.md](docs/database.md#upgrade-a-database) says more.
 
 ## The parts for Microsoft's platform
 

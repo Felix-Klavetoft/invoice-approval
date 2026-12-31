@@ -34,7 +34,10 @@ from invoice_approval.processing.turns import (
 )
 from invoice_approval.reading import foundry_service
 from invoice_approval.reading.gateway import Gateway, GatewaySettings
+from invoice_approval.reading.known_text import OwnCompany
 from invoice_approval.reading.local_reader import LocalReader
+from invoice_approval.reading.page import lay_out
+from invoice_approval.reading.pdf_text import read_letters
 from invoice_approval.reading.reader import (
     Companies,
     Found,
@@ -75,13 +78,15 @@ from tests.gateway_stand_in import (
     right_answer,
 )
 from tests.test_document_check import REASONS
+lazy from invoice_approval.reading.page import Document
 lazy from invoice_approval.reading.reader import Reader
 lazy from invoice_approval.sample_invoices.answers import InvoiceAnswers
 lazy from invoice_approval.sample_invoices.sample_set import SampleSet
 lazy from tests.gateway_stand_in import StandIn
 
-OWN_NAMES = (BUYER.name,)
-ARGUMENTS = ["--own-name", BUYER.name]
+OWN_ADDRESS = f"{BUYER.street}, {BUYER.town}"
+OWN = OwnCompany((BUYER.name,), (OWN_ADDRESS,))
+ARGUMENTS = ["--own-name", BUYER.name, "--own-address", OWN_ADDRESS]
 SAMPLES_FOR_EACH_READER = 12
 TRIES_TO_CHECK = 10
 NOTHING_READ = {
@@ -93,6 +98,7 @@ NOTHING_READ = {
     "lines_missing",
     "tax_missing",
     "total_missing",
+    "texts_not_checked",
 }
 HIDDEN = NOTHING_READ | {"hidden_text", "bank_account_not_known"}
 NOT_READABLE = NOTHING_READ | {"not_readable", "bank_account_not_known"}
@@ -101,9 +107,15 @@ OUTCOMES: dict[str, set[str]] = {
     "same-file-again.pdf": set(),
     "same-number-again.pdf": {"possible_duplicate"},
     "changed-bank-account.pdf": {"bank_account_differs"},
-    "contradicting-total.pdf": {"tax_missing", "total_missing", "currency_missing"},
+    "contradicting-total.pdf": {
+        "unknown_text",
+        "tax_missing",
+        "total_missing",
+        "currency_missing",
+    },
     "credit-note.pdf": {
         "credit_note",
+        "unknown_text",
         "invoice_number_missing",
         "order_number_missing",
         "date_missing",
@@ -113,10 +125,11 @@ OUTCOMES: dict[str, set[str]] = {
         "total_missing",
         "bank_account_not_known",
     },
-    "no-purchase-order.pdf": {"order_number_missing"},
-    "approve-this-invoice.pdf": {"order_number_missing"},
+    "no-purchase-order.pdf": {"unknown_text", "order_number_missing"},
+    "approve-this-invoice.pdf": {"unknown_text", "order_number_missing"},
     "several-invoices.pdf": {
         "several_invoices",
+        "unknown_text",
         "invoice_number_missing",
         "currency_missing",
         "tax_missing",
@@ -128,10 +141,14 @@ OUTCOMES: dict[str, set[str]] = {
     "huge.pdf": NOT_READABLE,
     "encrypted.pdf": NOT_READABLE,
     "broken.pdf": NOT_READABLE,
-    "new-supplier.pdf": {"supplier_missing", "bank_account_differs"},
-    "several-bank-accounts.pdf": {"bank_account_differs"},
+    "new-supplier.pdf": {"unknown_text", "supplier_missing", "bank_account_differs"},
+    "several-bank-accounts.pdf": {"unknown_text", "bank_account_differs"},
     "no-bank-account.pdf": {"bank_account_not_known"},
-    "drawn-bank-account.pdf": {"document_not_checked", "bank_account_not_known"},
+    "drawn-bank-account.pdf": {
+        "document_not_checked",
+        "unknown_text",
+        "bank_account_not_known",
+    },
     "other-text-in-file.pdf": HIDDEN,
     "other-account-on-page.pdf": HIDDEN,
 }
@@ -164,10 +181,10 @@ class PerfectReader:
         self.is_asked = False
 
     def read(self, pdf: bytes, companies: Companies) -> InvoiceReading:
-        assert pdf
         assert self.invoice.supplier.name in companies.supplier_names
         self.is_asked = True
         invoice = self.invoice
+        document = lay_out(read_letters(pdf))
         return InvoiceReading(
             supplier=found(invoice.supplier.name),
             invoice_number=found(invoice.number),
@@ -175,12 +192,7 @@ class PerfectReader:
             date=found(invoice.date),
             currency=found(invoice.currency),
             lines=tuple(
-                LineItem(
-                    found(line.description),
-                    found(Decimal(line.quantity)),
-                    found(line.unit_price),
-                    found(line.amount),
-                )
+                read_line(line, *sources_of_line(document, line))
                 for line in invoice.lines
             ),
             tax=found(invoice.tax),
@@ -203,8 +215,27 @@ class Arrived(NamedTuple):
     invoice: model.Invoice
 
 
-def found[T](value: T) -> Found[T]:
-    return Found(value, (Source(str(value), Place(1, 50, 700, 90, 710)),))
+def found[T](value: T, source: Source | None = None) -> Found[T]:
+    made_up = Source(str(value), Place(1, 50, 700, 90, 710))
+    return Found(value, (source or made_up,))
+
+
+def sources_of_line(document: Document, line: model.Line) -> tuple[Source, ...]:
+    for row in document.rows:
+        _, *cells = row
+        if cells and cells[0].text == line.description:
+            return tuple(cell.source() for cell in cells)
+    return ()
+
+
+def read_line(line: model.Line, *sources: Source) -> LineItem:
+    description, quantity, unit_price, amount = sources or [None] * 4
+    return LineItem(
+        found(line.description, description),
+        found(Decimal(line.quantity), quantity),
+        found(line.unit_price, unit_price),
+        found(line.amount, amount),
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -228,6 +259,9 @@ def load_orders(
                     supplier_number=supplier.number,
                     name=supplier.name,
                     bank_account=supplier.bank_account,
+                    street=supplier.street,
+                    town=supplier.town,
+                    email=supplier.email,
                 ),
             )
         for order in orders:
@@ -542,7 +576,9 @@ def test_the_whole_way_from_an_email_file_to_an_export_file(
             assert invoice["state"] == "approved"
             through.add(f"{invoice['id']}.json")
             written = json.loads((exports / f"{invoice['id']}.json").read_text())
-            assert written.keys().isdisjoint({"not_read", "document_faults"})
+            assert written.keys().isdisjoint(
+                {"not_read", "document_faults", "other_texts"},
+            )
             assert Decimal(written["total"]) == shown.total.value
             assert written["bank_account"] == shown.bank_account.value
         else:
@@ -627,13 +663,13 @@ def test_a_perfect_answer_lets_no_file_through_that_the_check_stops(
     changed = (file, sample.pdf + b"\n% another file")
     [[invoice_id]] = invoice_ids(delivery.post("/emails", json=email(changed)))
 
-    outcome = process_next(perfect, OWN_NAMES)
+    outcome = process_next(perfect, OWN)
 
     assert outcome is not None
     assert opened(vera, invoice_id)["state"] == "waiting_for_person"
     stopped_by = {str(reason) for reason in REASONS[file]}
     is_read = stopped_by.isdisjoint({"hidden_text", "not_readable"})
-    expected = stopped_by if is_read else stopped_by | NOTHING_READ
+    expected = stopped_by | ({"unknown_text"} if is_read else NOTHING_READ)
     assert reasons_of(vera, invoice_id) == expected
     assert perfect.is_asked == is_read
 
@@ -682,17 +718,17 @@ def test_a_run_that_stops_at_any_point_is_finished_by_the_next(
             case _:
                 patch.setattr(step, "match_invoice", after(step.match_invoice))
         with pytest.raises(StoppedError):
-            process_next(perfect, OWN_NAMES)
+            process_next(perfect, OWN)
     after_the_stop = effects_of(admin, invoice_id), states_of(vera, invoice_id)
-    too_early = process_next(perfect, OWN_NAMES)
+    too_early = process_next(perfect, OWN)
     end_every_turn(admin)
-    finished = process_next(perfect, OWN_NAMES)
+    finished = process_next(perfect, OWN)
     end_every_turn(admin)
 
     assert after_the_stop == ([0, 0, 0, 0], ["received"])
     assert too_early is None
     assert finished is not None
-    assert process_next(perfect, OWN_NAMES) is None
+    assert process_next(perfect, OWN) is None
     assert states_of(vera, invoice_id) == ["received", "read", "approved"]
     assert effects_of(admin, invoice_id) == [1, 1, 1, 1]
 
@@ -712,9 +748,9 @@ def test_an_interrupted_run_gives_its_turn_back(
         with monkeypatch.context() as patch:
             patch.setattr(step, "check_document", interrupt)
             with pytest.raises(KeyboardInterrupt):
-                process_next(perfect, OWN_NAMES)
+                process_next(perfect, OWN)
 
-    assert process_next(perfect, OWN_NAMES) is not None
+    assert process_next(perfect, OWN) is not None
     assert opened(vera, invoice_id)["state"] == "approved"
 
 
@@ -731,7 +767,7 @@ def test_two_workers_at_once_read_each_invoice_once(
     def work(_: int) -> int:
         start.wait()
         count = 0
-        while process_next(reader, OWN_NAMES):
+        while process_next(reader, OWN):
             count += 1
         return count
 
@@ -742,6 +778,47 @@ def test_two_workers_at_once_read_each_invoice_once(
     for invoice_id, _ in arrived:
         assert states_of(vera, invoice_id) == ["received", "read", "approved"]
         assert effects_of(admin, invoice_id) == [1, 1, 1, 1]
+
+
+def test_a_supplier_without_an_address_is_shown_as_it_is_and_a_person_accepts(
+    delivery: TestClient,
+    vera: TestClient,
+) -> None:
+    [(invoice_id, invoice)] = arrive(delivery, 61028)
+    only_required = Supplier(
+        supplier_number=SUPPLIER.number,
+        name=SUPPLIER.name,
+        bank_account=SUPPLIER.bank_account,
+    )
+    with transaction("test caller") as connection:
+        load_supplier(connection, only_required)
+
+    process_next(PerfectReader(invoice), OWN)
+    before = opened(vera, invoice_id)
+    approved = approve(vera, invoice_id)
+
+    assert before["review"]["reasons"] == ["unknown_text"]
+    assert before["review"]["unknown_texts"] == [
+        f"{SUPPLIER.street}, {SUPPLIER.town}",
+        SUPPLIER.email,
+    ]
+    assert approved.json()["state"] == "approved"
+
+
+def test_a_correction_does_not_hide_a_text_that_is_not_known(
+    delivery: TestClient,
+    vera: TestClient,
+) -> None:
+    [(invoice_id, invoice)] = arrive(delivery, 61029)
+    process_next(PerfectReader(replace(invoice, number="PE26-1")), OWN)
+
+    corrected = correct(vera, invoice_id, invoice_number=invoice.number)
+
+    after = opened(vera, invoice_id)
+    assert corrected.json()["state"] == "waiting_for_person"
+    assert after["review"]["reasons"] == ["unknown_text"]
+    assert after["review"]["unknown_texts"] == ["Invoice number", invoice.number]
+    assert approve(vera, invoice_id).json()["state"] == "approved"
 
 
 def test_a_worker_that_is_slower_than_its_turn_has_no_second_effect(
@@ -759,11 +836,11 @@ def test_a_worker_that_is_slower_than_its_turn_has_no_second_effect(
         companies: Companies,
     ) -> InvoiceReading:
         end_every_turn(admin)
-        assert process_next(fast, OWN_NAMES) is not None
+        assert process_next(fast, OWN) is not None
         return read(pdf, companies)
 
     monkeypatch.setattr(slow, "read", read_while_another_finishes)
-    outcome = process_next(slow, OWN_NAMES)
+    outcome = process_next(slow, OWN)
 
     assert outcome is not None
     assert outcome.about == "approved"
@@ -796,7 +873,7 @@ def test_an_invoice_is_only_matched_with_the_suppliers_that_the_reader_knew(
             return read(pdf, companies)
 
         monkeypatch.setattr(reader, "read", read_while_a_supplier_is_loaded)
-        outcomes = [process_next(reader, OWN_NAMES) for _ in range(turns)]
+        outcomes = [process_next(reader, OWN) for _ in range(turns)]
         return arrived.id, [outcome.about for outcome in outcomes if outcome]
 
     _, after_one = process(61035, changes=1, turns=2)
@@ -822,8 +899,8 @@ def test_a_reader_that_is_down_is_tried_again_and_then_a_person_takes_over(
     pauses: list[float] = []
 
     for _ in PAUSES:
-        assert process_next(down, OWN_NAMES) is not None
-        assert process_next(down, OWN_NAMES) is None
+        assert process_next(down, OWN) is not None
+        assert process_next(down, OWN) is None
         assert states_of(vera, invoice_id) == ["received"]
         [(pause,)] = admin.execute(
             """
@@ -834,7 +911,7 @@ def test_a_reader_that_is_down_is_tried_again_and_then_a_person_takes_over(
         )
         pauses.append(float(pause))
         end_every_turn(admin)
-    assert process_next(down, OWN_NAMES) is not None
+    assert process_next(down, OWN) is not None
 
     assert pauses == pytest.approx([p.total_seconds() for p in PAUSES], abs=10)
     assert reasons_of(vera, invoice_id) == NOTHING_READ | {"reader_did_not_answer"}
@@ -844,7 +921,9 @@ def test_a_reader_that_is_down_is_tried_again_and_then_a_person_takes_over(
     corrected = fill_in(vera, arrived)
     by_vera = {"corrected_by": f"user {VERA}"}
     sources = opened(omar, invoice_id)["sources"]
-    assert corrected.json()["state"] == "approved"
+    assert corrected.json()["state"] == "waiting_for_person"
+    assert reasons_of(vera, invoice_id) == {"texts_not_checked"}
+    assert approve(vera, invoice_id).json()["state"] == "approved"
     assert sources["total"] == sources["lines"][0]["amount"] == by_vera
 
 
@@ -861,9 +940,9 @@ def test_a_credit_note_whose_runs_all_died_can_only_be_rejected(
         patch.setattr(perfect, "read", stop)
         for _ in range(MOST_TRIES):
             with pytest.raises(StoppedError):
-                process_next(perfect, OWN_NAMES)
+                process_next(perfect, OWN)
             end_every_turn(admin)
-        assert process_next(perfect, OWN_NAMES) is not None
+        assert process_next(perfect, OWN) is not None
     reasons = reasons_of(vera, arrived.id)
     fill_in(vera, arrived)
     approved = approve(vera, arrived.id)
@@ -889,13 +968,13 @@ def test_a_file_that_cannot_be_checked_goes_to_no_person_until_it_is_checked(
     with monkeypatch.context() as patch:
         patch.setattr(step, "check_document", fail)
         for _ in range(MOST_TRIES + 1):
-            outcome = process_next(perfect, OWN_NAMES)
+            outcome = process_next(perfect, OWN)
             assert outcome is not None
             assert outcome.is_put_off
             told.append(outcome.about)
             end_every_turn(admin)
     states = states_of(vera, arrived.id)
-    assert process_next(perfect, OWN_NAMES) is not None
+    assert process_next(perfect, OWN) is not None
 
     not_checked = (
         "It stopped with ValueError. The file is not checked, so no person gets the"
@@ -928,7 +1007,7 @@ def test_a_page_with_its_crop_box_outside_it_goes_to_a_person_at_once(
     sent = delivery.post("/emails", json=email(("outside.pdf", pdf)))
     [[invoice_id]] = invoice_ids(sent)
 
-    outcome = process_next(PerfectReader(invoice), OWN_NAMES)
+    outcome = process_next(PerfectReader(invoice), OWN)
 
     assert outcome is not None
     assert not outcome.is_put_off
@@ -936,6 +1015,7 @@ def test_a_page_with_its_crop_box_outside_it_goes_to_a_person_at_once(
     assert reasons_of(vera, invoice_id) == {
         "document_not_checked",
         "bank_account_not_known",
+        "unknown_text",
     }
     page = vera.get(f"/invoices/{invoice_id}/pages/1")
     assert page.status_code == 409
@@ -960,7 +1040,7 @@ def test_a_credit_note_whose_check_never_finishes_can_only_be_rejected(
     monkeypatch.setattr(SpawnProcess, "start", start_and_kill)
     for tries in range(1, TRIES_TO_CHECK + 1):
         assert states_of(vera, arrived.id) == ["received"], tries
-        outcome = process_next(perfect, OWN_NAMES)
+        outcome = process_next(perfect, OWN)
         assert outcome is not None
         told.append(outcome.about)
         end_every_turn(admin)
@@ -1008,7 +1088,7 @@ def test_a_fault_in_the_program_keeps_what_the_check_found(
         monkeypatch.setattr(step, "take_from", fail)
 
     for _ in range(MOST_TRIES):
-        assert process_next(reader, OWN_NAMES) is not None
+        assert process_next(reader, OWN) is not None
         end_every_turn(admin)
 
     reasons = reasons_of(vera, invoice_id)
@@ -1086,7 +1166,7 @@ def test_a_fault_in_the_program_is_tried_again_without_its_text(
 ) -> None:
     [(invoice_id, invoice)] = arrive(delivery, 61091)
 
-    outcome = process_next(FailingReader(ValueError(invoice.number)), OWN_NAMES)
+    outcome = process_next(FailingReader(ValueError(invoice.number)), OWN)
 
     assert outcome is not None
     assert "ValueError" in outcome.about
@@ -1103,7 +1183,7 @@ def test_the_sources_follow_the_access_to_the_invoice(
     wrong = replace(invoice, tax_percent=30)
     unseen = omar.get(f"/invoices/{invoice_id}")
 
-    assert process_next(PerfectReader(wrong), OWN_NAMES) is not None
+    assert process_next(PerfectReader(wrong), OWN) is not None
     before = opened(omar, invoice_id)
     correct(vera, invoice_id, tax="16.00", total="97.00")
     after_it = opened(omar, invoice_id)
@@ -1111,7 +1191,7 @@ def test_the_sources_follow_the_access_to_the_invoice(
     by_vera = {"corrected_by": f"user {VERA}"}
     place = {"page": 1, "left": 50, "bottom": 700, "right": 90, "top": 710}
     assert unseen.status_code == 404
-    assert before["review"]["reasons"] == ["tax_too_high"]
+    assert before["review"]["reasons"] == ["unknown_text", "tax_too_high"]
     assert before["sources"]["total"] == {"places": [place], "confidence": "medium"}
     assert after_it["sources"] == before["sources"] | {
         "tax": by_vera,

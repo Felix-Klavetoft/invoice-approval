@@ -40,7 +40,7 @@ from invoice_approval.approval import (
     reject_invoice,
 )
 from invoice_approval.caller import Caller, Right
-from invoice_approval.database import transaction
+from invoice_approval.database import NotUpgradedError, require_upgraded, transaction
 from invoice_approval.emails import (
     MAX_REQUEST_BYTES,
     Email,
@@ -216,6 +216,11 @@ async def no_database(
     return JSONResponse({"detail": "The database does not answer."}, status_code=503)
 
 
+async def not_upgraded(_request: Request, error: NotUpgradedError) -> JSONResponse:
+    logger.error("%s", error)
+    return JSONResponse({"detail": str(error)}, status_code=503)
+
+
 async def locked_too_long(
     _request: Request,
     _error: psycopg.errors.LockNotAvailable,
@@ -386,6 +391,7 @@ def create_app(mode: Mode, sign_in: SignIn) -> FastAPI:
             NotAcceptedError: not_accepted,
             NotReadError: not_drawn,
             psycopg.OperationalError: no_database,
+            NotUpgradedError: not_upgraded,
             psycopg.errors.LockNotAvailable: locked_too_long,
         },
     )
@@ -408,9 +414,17 @@ def start() -> FastAPI:
             else local_token_check(os.environ)
         )
         sign_in = SignIn(token_check, read_delivery_key(os.environ))
-    except SettingError as error:
+        look_for_the_new_columns()
+    except (SettingError, NotUpgradedError) as error:
         sys.exit(f"The core service did not start. {error}")
     return create_app(mode, sign_in)
+
+
+def look_for_the_new_columns() -> None:
+    try:
+        require_upgraded("core service")
+    except psycopg.OperationalError as error:
+        logger.warning("The database does not answer yet: %s", error)
 
 
 def read_mode(chosen: str | None) -> Mode:

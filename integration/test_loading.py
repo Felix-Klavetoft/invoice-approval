@@ -44,6 +44,14 @@ def order(number: str, supplier_number: str, *lines: Body) -> Body:
     }
 
 
+ADDRESS: Body = {
+    "street": "2 Kiln Lane",
+    "town": "ZZ-10002 Sorrel",
+    "email": "billing@birch.example",
+}
+NO_ADDRESS = dict.fromkeys(ADDRESS)
+
+
 def changes_of(
     connection: psycopg.Connection,
     table: str,
@@ -245,6 +253,49 @@ def test_a_load_that_keeps_saved_records_adds_the_new_and_leaves_the_rest(
     assert len(changes_of(admin, "purchase_orders", mine_too["id"])) == 1
     assert new.json() == new.json() | supplier("S-12")
     assert added.json() == added.json() | new_order
+
+
+@pytest.mark.parametrize(
+    ("mine", "filled_in"),
+    [
+        ({}, ADDRESS),
+        ({"town": "Mine"}, {}),
+        ({"bank_account": "GB00 MINE"}, {}),
+        ({"name": "Mine"}, {}),
+    ],
+    ids=["nothing of its own", "a town", "an account", "a name"],
+)
+def test_a_load_that_keeps_saved_records_fills_in_only_a_missing_address(
+    vera: TestClient,
+    mine: Body,
+    filled_in: Body,
+    request: pytest.FixtureRequest,
+) -> None:
+    sample = supplier(f"S-{request.node.name}")
+    saved = vera.post("/suppliers", json=sample | mine).json()
+
+    kept = vera.post("/suppliers", params={"keep_saved": True}, json=sample | ADDRESS)
+
+    assert saved == saved | NO_ADDRESS | mine
+    assert kept.json() == saved | filled_in
+
+
+def test_a_new_address_is_in_the_history_and_leaves_the_version(
+    vera: TestClient,
+    admin: psycopg.Connection,
+) -> None:
+    first, with_address, renamed = [
+        vera.post("/suppliers", json=supplier("S-14") | changes).json()
+        for changes in ({}, ADDRESS, ADDRESS | {"name": "Birch Ltd"})
+    ]
+
+    assert with_address == first | ADDRESS
+    assert renamed == with_address | {"name": "Birch Ltd", "version": 2}
+    assert changes_of(admin, "suppliers", first["id"]) == [
+        (f"user {VERA}", None, first),
+        (f"user {VERA}", first, with_address),
+        (f"user {VERA}", with_address, renamed),
+    ]
 
 
 def test_a_load_that_keeps_saved_records_leaves_what_is_saved_while_it_runs(

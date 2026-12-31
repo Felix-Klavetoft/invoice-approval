@@ -14,18 +14,22 @@ This program takes each invoice that has been handed in, checks its PDF file, re
 
    It loads them only in a core service at `http://127.0.0.1:8000`. A supplier or an order that is already saved with a number from the samples is left as it is. The command then says how many of the saved ones differ from the samples.
 
+   A sample supplier that was saved without a street, a town and an e-mail address gets them, if its name and bank account are still the ones from the samples.
+
 2. [Hand in an e-mail](inbox.md) with sample invoices.
 
 3. Process them, with the settings of your own model from [Read one invoice](reading.md#read-one-invoice):
 
    ```
-   uv run --env-file .env --env-file .env.gateway python -m invoice_approval.processing --own-name "Halvermere Workshops Ltd"
+   uv run --env-file .env --env-file .env.gateway python -m invoice_approval.processing --own-name "Halvermere Workshops Ltd" --own-address "7 Tidemill Lane, ZZ-20455 Corrandale"
    ```
+
+   `--own-address` is the address of your own company, with a comma between its lines. Repeat it if invoices write the address in more than one way. The program runs without it, but then every invoice that shows your address goes to a person.
 
    Or start [the simulation](simulated-foundry.md#start-it-and-call-it), which knows the right answers, and use the reader for Azure Content Understanding. The command names the simulation's address and its made-up key, so a real endpoint that is set in your shell is not used:
 
    ```
-   READING_FOUNDRY_ENDPOINT=http://127.0.0.1:8020 READING_FOUNDRY_KEY=simulated-key uv run --env-file .env python -m invoice_approval.processing --own-name "Halvermere Workshops Ltd" --reader foundry
+   READING_FOUNDRY_ENDPOINT=http://127.0.0.1:8020 READING_FOUNDRY_KEY=simulated-key uv run --env-file .env python -m invoice_approval.processing --own-name "Halvermere Workshops Ltd" --own-address "7 Tidemill Lane, ZZ-20455 Corrandale" --reader foundry
    ```
 
    The program prints each invoice with its new state, and every reason if it waits for a person:
@@ -39,7 +43,7 @@ This program takes each invoice that has been handed in, checks its PDF file, re
 
 5. [Decide about the ones that wait](approval-page.md#open-the-page), and [write the approved ones to files](approval.md#the-export).
 
-An invoice goes through on its own only when its total is under 5000, each value has a confidence of `high` or `medium`, and it agrees with the order and the supplier. An invoice with an amount of its own for freight or a discount goes to a person, also when it is right, unless that amount is a line in the item table and the order has the same line. [matching.md](matching.md) has all the rules, and [reading.md](reading.md#tax-and-total) the exceptions for such amounts.
+An invoice goes through on its own only when its total is under 5000, each value has a confidence of `high` or `medium`, [every text on every page is known](reading.md#every-text-has-to-be-known), and it agrees with the order and the supplier. An invoice with an amount of its own for freight or a discount goes to a person, also when it is right, unless that amount is a line in the item table and the order has the same line. [matching.md](matching.md) has all the rules.
 
 The program goes through the queue once. With `--keep-going` it looks for new invoices until you stop it. You can stop it at any time and run it again: an invoice is not approved twice, and it uses its order once. [The export](approval.md#the-export) can write the same file once more after a stop. If the reader does not answer, the invoice stays in the queue and is tried again later, and [after five tries](#when-the-reader-does-not-answer) it goes to a person.
 
@@ -48,13 +52,14 @@ The program goes through the queue once. With `--keep-going` it looks for new in
 1. It takes a turn: a row in `reading_turns` that keeps other programs from the invoice for five minutes.
 2. It [checks the PDF file](document-check.md), whichever reader is chosen. A file with the fault `hidden_text` or `not_readable` is not sent to a reader. Its values are left empty, and it goes to a person.
 3. The reader reads the file, as [reading.md](reading.md) and [foundry-reader.md](foundry-reader.md) describe. Files with the other faults are read too, so that the person sees the values. The faults still stop the invoice, whatever the reader answers.
-4. It saves the values and their sources, [matches](matching.md) the invoice and saves the outcome, all in one transaction. If the names of the suppliers are not the ones that the reader was given in step 3, it saves nothing, and the invoice is [read again](#when-a-supplier-is-loaded-during-the-reading).
+4. It goes through every text on every page and keeps the ones that no value, no label and not your own company [accounts for](reading.md#every-text-has-to-be-known).
+5. It saves the values and their sources, [matches](matching.md) the invoice and saves the outcome, all in one transaction. The matching compares the texts from step 4 with the supplier. If the names of the suppliers are not the ones that the reader used, it saves nothing, and the invoice is [read again](#when-a-supplier-is-loaded-during-the-reading).
 
 No transaction is open while the file is checked and read, so nothing in the database is locked by a slow model.
 
 ## When it stops halfway
 
-Stop the program at any time and run it again. Until step 4 is saved, only the turn is. Step 4 is saved in full or not at all. After a stop in between, the reader is asked again, and the values, the matching, the use of the order and the row to export are saved once.
+Stop the program at any time and run it again. Until step 5 is saved, only the turn is. Step 5 is saved in full or not at all. After a stop in between, the reader is asked again, and the values, the matching, the use of the order and the row to export are saved once.
 
 - **Ctrl-C or SIGTERM** gives the turn back. The next run can take the invoice at once.
 - **A program that is killed** keeps its turn until the five minutes are over. The next program then takes the invoice.
@@ -62,7 +67,7 @@ Stop the program at any time and run it again. Until step 4 is saved, only the t
 
 ## When a supplier is loaded during the reading
 
-The reader finds the supplier among the names that are saved when it starts. If a supplier is loaded or gets another name before the outcome is saved, the reader may have chosen the wrong one. The invoice then stays in the state `received` and can be taken again at once. This uses one of its five tries. If the names have changed again in the last try, the values are saved without the supplier, and the invoice goes to a person with the reason `supplier_missing`.
+The reader finds the supplier among the names that are saved when it starts. If a supplier is loaded or gets another name before the outcome is saved, the outcome may be wrong. The invoice then stays in the state `received` and can be taken again at once. This uses one of its five tries. If the names have changed again in the last try, the values are saved without the supplier, and the invoice goes to a person with the reason `supplier_missing`.
 
 ## When the reader does not answer
 
@@ -77,8 +82,9 @@ An invoice stays in the state `received` while a reader is down, full or slow. I
 | The check of the file does not finish | Puts the invoice off, [up to ten tries](#when-the-check-does-not-finish) |
 | The program is killed | The try counts. After five, the next run checks the file and sends the invoice to a person without asking the reader |
 | The database does not answer | Stops with exit code 1. With `--keep-going` it tries again after five seconds |
+| The database is from an earlier version | Stops with exit code 1 before it takes an invoice, and names [the upgrade](database.md#upgrade-a-database). It asks no reader, and no try is used |
 
-A person can fill in the values by hand with [a correction](approval.md#correcting), which also takes away the two reasons about the reader. The program never takes up an invoice again that a person has.
+A person can fill in the values by hand with [a correction](approval.md#correcting), which also takes away the two reasons about the reader. Its texts are not checked, so it gets the reason `texts_not_checked`, and a person has to approve it. Look for more than the values on the page. The program never takes up an invoice again that a person has.
 
 It prints the id of each invoice with its state and reasons. It prints no key and no text from an invoice.
 
@@ -95,7 +101,7 @@ If the check does not finish in the tenth try either, the invoice goes to a pers
 | Exit code | Meaning |
 | --- | --- |
 | 0 | The program has gone through the queue, and no invoice is left or this run put none off. If some are left, it says how many and when the next can be tried. Another program may be working on them, an earlier run may have put them off or been killed, or they have just arrived |
-| 1 | This run put an invoice off, and invoices are left. Or it stopped because a setting of the reader is wrong, the database does not answer, or the program that read its output has closed it, as `head` does. Each outcome is saved before its line is printed |
+| 1 | This run put an invoice off, and invoices are left. Or it stopped because a setting of the reader is wrong, the database does not answer or is from an earlier version, or the program that read its output has closed it, as `head` does. Each outcome is saved before its line is printed |
 | 2 | An option or a setting of the reader is missing or is not valid. No invoice was taken |
 | 130 | Somebody stopped the program with Ctrl-C or SIGTERM |
 

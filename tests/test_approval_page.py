@@ -76,6 +76,8 @@ def an_invoice(**changes: object) -> Json:
             "total": {"places": [PLACE | {"page": 2}]},
         },
         "review": {
+            "unknown_texts": [],
+            "texts_fingerprint": "of no text",
             "reasons": ["total_too_large"],
             "acceptable_reasons": ["total_too_large"],
             "can_only_be_rejected": False,
@@ -208,9 +210,11 @@ def a_correction(browser: TestClient, **changes: object) -> Json:
 
 
 def test_a_date_is_written_without_a_zero_before_the_day() -> None:
-    noon = datetime(2026, 3, 5, 12, 0, tzinfo=UTC)
+    in_march = datetime(2026, 3, 5, 12, 0, tzinfo=UTC).astimezone()
 
-    assert re.fullmatch(r"5 March 2026, \d\d:\d\d", words.moment(noon))
+    assert words.moment(in_march.replace(day=5, hour=12, minute=0)) == (
+        "5 March 2026, 12:00"
+    )
 
 
 def test_the_list_says_in_words_what_waits_and_why(
@@ -395,6 +399,53 @@ def test_a_saved_decision_is_told_also_when_its_invoice_cannot_be_shown(
     assert "The invoice is rejected." in page.text
 
 
+WHAT_TO_DO_WITH_A_TEXT = (
+    "Find each text on the page before you decide. If it is only a right address or "
+    "e-mail address, have it saved for the supplier or, for your own company, in the "
+    "settings. Then later invoices can go through."
+)
+
+
+def test_each_text_that_is_not_known_is_shown_with_the_reason(
+    core: FakeCore,
+    vera: TestClient,
+) -> None:
+    invoice = an_invoice()
+    invoice["review"]["unknown_texts"] = ["VOID", SCRIPT]
+    invoice["review"]["reasons"] = ["unknown_text"]
+    invoice["review"]["acceptable_reasons"] = ["unknown_text"]
+    core.answers[INVOICE] = (200, invoice)
+
+    page = vera.get(INVOICE).text
+
+    [shown] = re.findall(r'<ul class="unknown">(.*?)</ul>', page, re.DOTALL)
+    texts = re.findall("<li>(.*?)</li>", shown)
+    assert [unescape(text) for text in texts] == ["VOID", SCRIPT]
+    assert SCRIPT not in page
+    assert page.count("The page has text that the program does not know.") == 2
+    assert WHAT_TO_DO_WITH_A_TEXT in page
+
+    core.answers[INVOICE] = (200, an_invoice())
+    assert WHAT_TO_DO_WITH_A_TEXT not in vera.get(INVOICE).text
+
+
+def test_the_page_says_that_the_texts_or_the_supplier_are_not_certain(
+    core: FakeCore,
+    vera: TestClient,
+) -> None:
+    reasons = ["texts_not_checked", "supplier_uncertain"]
+    review = an_invoice()["review"] | {
+        "reasons": reasons,
+        "acceptable_reasons": reasons,
+    }
+    core.answers[INVOICE] = (200, an_invoice(review=review))
+
+    page = vera.get(INVOICE).text
+
+    assert page.count("The texts on the pages were not checked.") == 2
+    assert page.count("Several saved suppliers have the name on the invoice.") == 2
+
+
 def with_proposals(**proposed: str) -> Json:
     invoice = an_invoice()
     for name, text in proposed.items():
@@ -538,6 +589,7 @@ def test_an_approval_names_the_versions_and_the_ticked_reasons(
             "supplier_version": 5,
             "rules_version": 2,
             "accepted_reasons": ["total_too_large"],
+            "texts_fingerprint": "of no text",
         },
     ]
     assert "2 different people have to approve. Nobody has" in text_of(before)

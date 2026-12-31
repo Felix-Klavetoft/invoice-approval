@@ -12,6 +12,7 @@ import pytest
 STUBS = {
     "docker": """case "$2" in
 	up) exit "$DATABASE_FAILS" ;;
+	exec) cat >> upgrade; exit "$UPGRADE_FAILS" ;;
 esac""",
     "uv": """case "$*" in
 	*sample_invoices*)
@@ -69,6 +70,15 @@ def test_a_taken_port_ends_the_start_before_anything_is_started(tmp_path: Path) 
     [
         ({"DATABASE_FAILS": "1"}, ["write another port as PGPORT in .env"], False),
         (
+            {"UPGRADE_FAILS": "3"},
+            [
+                "the database was not upgraded. The lines above say why.",
+                "If they name a lock, stop the programs that use the database first.",
+                "start.sh: the database could not be upgraded. See the lines above",
+            ],
+            False,
+        ),
+        (
             {"LOAD_FAILS": "yes"},
             [
                 "one of the suppliers was not loaded.",
@@ -83,7 +93,7 @@ def test_a_taken_port_ends_the_start_before_anything_is_started(tmp_path: Path) 
             True,
         ),
     ],
-    ids=["no database", "no answer", "another password"],
+    ids=["no database", "no upgrade", "no answer", "another password"],
 )
 def test_a_start_that_fails_says_why_and_what_to_do(
     faults: dict[str, str],
@@ -98,6 +108,7 @@ def test_a_start_that_fails_says_why_and_what_to_do(
     assert ("delete" in answer.stderr) is is_told_to_delete
     for message in messages:
         assert message in answer.stderr
+    assert ("up to date" in answer.stdout) is ("LOAD_FAILS" in faults)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="start.sh needs macOS or Linux")
@@ -112,6 +123,9 @@ def test_a_program_that_stops_later_is_named_with_its_log_and_ends_the_start(
         answer.stderr
     )
     assert "The approval page has stopped" not in answer.stderr
+    upgrade = (tmp_path / "database" / "5-upgrade.sql").read_text()
+    assert (tmp_path / "upgrade").read_text() == upgrade
+    assert "The database is up to date.\n" in answer.stdout
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="start.sh needs macOS or Linux")
@@ -247,6 +261,7 @@ def start(folder: Path, **chosen: str) -> subprocess.CompletedProcess[str]:
 
 def copy_with_stubs(folder: Path) -> None:
     copytree("scripts", folder / "scripts")
+    copytree("database", folder / "database")
     (folder / "bin").mkdir()
     for name, script in STUBS.items():
         (folder / "bin" / name).write_text(f"#!/bin/bash\n{script}\n")
@@ -255,5 +270,10 @@ def copy_with_stubs(folder: Path) -> None:
 
 def with_stubs(folder: Path, **chosen: str) -> dict[str, str]:
     path = f"{folder / 'bin'}:{os.environ['PATH']}"
-    choices = {"DATABASE_FAILS": "0", "LOAD_FAILS": "no", "CORE_STOPS": "no"}
+    choices = {
+        "DATABASE_FAILS": "0",
+        "UPGRADE_FAILS": "0",
+        "LOAD_FAILS": "no",
+        "CORE_STOPS": "no",
+    }
     return {**os.environ, "PATH": path, **choices, **chosen}
