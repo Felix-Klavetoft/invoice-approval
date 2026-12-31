@@ -110,7 +110,7 @@ def codes_at(labelled: Sequence[Labelled], label: Label) -> list[Printed[str]]:
     return [
         printed
         for printed in _values_at(labelled, label)
-        if all(_is_code(text) for text in printed.readings)
+        if all(is_code(text) for text in printed.readings)
     ]
 
 
@@ -123,7 +123,7 @@ def _exact_codes_at(
             readings=frozenset(
                 text
                 for text in printed.readings
-                if _is_code(text) and PLAIN_CODE.fullmatch(text)
+                if is_code(text) and PLAIN_CODE.fullmatch(text)
             ),
         )
         for printed in _values_at(labelled, label)
@@ -157,7 +157,7 @@ def _codes_at_unknown_labels(
             for segment in document.segments
             if segment.row not in table_rows and segment not in known
             for found in [CODE_AT_A_LABEL_WITH_COLON.fullmatch(segment.text)]
-            if found and _is_code(found["code"])
+            if found and is_code(found["code"])
         ),
     ]
 
@@ -182,7 +182,7 @@ def _all_values(labelled: Sequence[Labelled]) -> list[ValueText]:
     return [value for each in labelled for value in each.values]
 
 
-def _is_code(text: str) -> bool:
+def is_code(text: str) -> bool:
     return (
         CODE.fullmatch(text) is not None
         and not read_date(text)

@@ -19,6 +19,7 @@ from invoice_approval.rules import (
     SavedRecords,
     choose_supplier,
     is_picked_for_check,
+    is_same_account,
     match,
 )
 from invoice_approval.sources import find_unsure, read_sources
@@ -177,26 +178,30 @@ def has_unapproved_account(
     connection: psycopg.Connection,
     supplier_id: UUID | None,
 ) -> bool:
-    is_unapproved = (
-        connection.cursor(row_factory=scalar_row)
-        .execute(
-            """
-            SELECT NOT EXISTS (
+    changes = connection.execute(
+        """
+        SELECT old_value ->> 'bank_account', new_value ->> 'bank_account',
+            NOT EXISTS (
                 SELECT FROM approvals JOIN invoices ON invoices.id = invoice_id
                 WHERE approvals.supplier_id = history.record_id
                     AND supplier_version >= (new_value ->> 'version')::integer
                     AND state = 'approved' AND invoices.version = invoice_version + 1
             )
-            FROM history
-            WHERE table_name = 'suppliers' AND record_id = %s
-                AND old_value ->> 'bank_account' <> new_value ->> 'bank_account'
-            ORDER BY id DESC LIMIT 1
-            """,
-            [supplier_id],
-        )
-        .fetchone()
+        FROM history
+        WHERE table_name = 'suppliers' AND record_id = %s
+            AND old_value ->> 'bank_account' <> new_value ->> 'bank_account'
+        ORDER BY id DESC
+        """,
+        [supplier_id],
     )
-    return is_unapproved is True
+    return next(
+        (
+            is_unapproved
+            for before, after, is_unapproved in changes
+            if not is_same_account(before, after)
+        ),
+        False,
+    )
 
 
 def lock_order(

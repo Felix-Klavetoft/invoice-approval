@@ -525,6 +525,44 @@ def test_a_text_under_the_total_fits_into_the_sums_or_makes_them_unproven(
     assert header_of(reading) == (RIGHT if proves_the_sums else RIGHT | UNPROVEN)
 
 
+def test_a_sign_that_touches_an_amount_does_not_hide_it() -> None:
+    proves_the_sums = {
+        "Discount..............12.00": False,
+        "Amount due........108.00 EUR": False,
+        "Amount due........108": False,
+        "Discount;12.00": False,
+        "Discount:12.00": False,
+        "Discount/12.00": False,
+        "Discount[12.00]": False,
+        "Discount=12.00": False,
+        "Discount\N{NO-BREAK SPACE}12.00": False,
+        "12.00..discount": False,
+        "12.00;discount": False,
+        "12.00\N{NO-BREAK SPACE}discount": False,
+        "Goods GBP..12": False,
+        "Goods 12..GBP": False,
+        "Goods [12]GBP": False,
+        "Goods GBP12.00%": False,
+        "Goods GBP 20%": False,
+        "Discount 12.345%": False,
+        "Goods 14.03.2026..12": False,
+        "Discount.....5%": True,
+        "Discount 12.50%": True,
+        "Prices in GBP (20%)": True,
+        "Goods 14.03.2026": True,
+        "Weight........12 kg": True,
+        "Prices in GBP. 30 days net": True,
+        "Order PO-7, 14 March 2026": True,
+    }
+
+    readings = [read_page({"more": [(50, 540, text)]}, {}) for text in proves_the_sums]
+
+    assert {
+        text: header_of(reading) == RIGHT
+        for text, reading in zip(proves_the_sums, readings, strict=True)
+    } == proves_the_sums
+
+
 @pytest.mark.parametrize(
     ("amounts", "drawn"),
     [

@@ -44,10 +44,14 @@ def says(words: re.Pattern[str], text: str) -> bool:
 
 
 def plain_words(text: str) -> str:
+    return " ".join(words_in(name_dates_and_accounts(text))).casefold()
+
+
+def name_dates_and_accounts(text: str) -> str:
     text = ACCOUNT.sub(" an_account ", text)
     for start, end in reversed(find_dates(text)):
         text = f"{text[:start]} a_date {text[end:]}"
-    return " ".join(words_in(text)).casefold()
+    return text
 
 
 def _is_harmless(segment: Segment) -> bool:

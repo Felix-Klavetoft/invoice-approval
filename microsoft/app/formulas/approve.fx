@@ -13,7 +13,7 @@ With({sent: Opened.id, title: "Invoice " & Coalesce(Opened.values.invoice_number
             Set(CoreAnswer, FirstError.Details.HttpResponse),
             Set(Notice, If(sent <> InvoiceId, title) & If(answer.state = "approved",
                 "The invoice is approved.",
-                "Your approval is saved. Another person has to approve it too."
+                "Your approval is saved."
             ));
             Set(Problem, "");
             Set(CoreAnswer, "")

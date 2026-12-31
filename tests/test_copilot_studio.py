@@ -7,6 +7,7 @@ import yaml
 from invoice_approval.status_agent.copilot_studio import TEXTS_FOR_A_CHAT, TODAY, main
 from invoice_approval.status_agent.files import INSTRUCTIONS, REPLIES, TOOLS
 from tests import callers
+from tests.os_errors import as_an_os_error_shows
 from tests.test_microsoft_files import shape
 
 ROOT = Path(__file__).parents[1]
@@ -41,7 +42,7 @@ def test_a_folder_that_cannot_be_used_is_named(tmp_path: Path) -> None:
 
     reason = str(stopped.value)
     assert reason.startswith("Not all the files are written. [")
-    assert str(tmp_path / "file") in reason
+    assert as_an_os_error_shows(tmp_path / "file") in reason
 
 
 def test_the_agent_has_the_instructions_and_todays_date() -> None:

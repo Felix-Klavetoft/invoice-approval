@@ -1,3 +1,4 @@
+import errno
 import os
 from contextlib import contextmanager
 from secrets import token_hex
@@ -13,7 +14,7 @@ def write_new(path: Path, content: bytes) -> None:
             path.hardlink_to(own)
         except OSError as error:
             fault = error.strerror
-            if not isinstance(error, FileExistsError):
+            if error.errno not in {errno.EEXIST, errno.ENAMETOOLONG}:
                 fault = f"{fault}. A new e-mail needs a disk with hard links"
             raise OSError(error.errno, fault, str(path)) from None
 

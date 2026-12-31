@@ -102,7 +102,7 @@ def test_two_people_correct_approve_and_reject_in_the_page(
     assert "<script>ME-2" in unescape(listed)
     assert "<script>ME-2" not in listed
     assert omar.get(f"/invoices/{of_vera}").status_code == 404
-    assert "The invoice still waits." in after_correction
+    assert "Waits for a person" in after_correction
     assert "Total 27.00 Corrected by omar" in after_correction
     assert "The invoice is approved." in approved
     assert "Total: nothing became 27.00." in approved
@@ -158,8 +158,8 @@ def test_a_correction_that_moves_the_invoice_away_ends_on_the_list(
     assert page.status_code == 200
     assert page.url.path == "/"
     assert (
-        "Your correction is saved. The invoice still waits. Somebody else is now"
-        " responsible for it, or nobody is."
+        "Your correction is saved. Somebody else is now responsible for it, or"
+        " nobody is."
     ) in text_of(page.text)
     assert "There is no such invoice" not in page.text
     assert browser("vera").get(f"/invoices/{invoice_id}").status_code == 200

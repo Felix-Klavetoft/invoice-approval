@@ -771,6 +771,45 @@ def test_a_worker_that_is_slower_than_its_turn_has_no_second_effect(
     assert effects_of(admin, invoice_id) == [1, 1, 1, 1]
 
 
+def test_an_invoice_is_only_matched_with_the_suppliers_that_the_reader_knew(
+    delivery: TestClient,
+    vera: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    changed = "The names of the suppliers changed while the invoice was read. "
+
+    def process(number: int, *, changes: int, turns: int) -> tuple[UUID, list[str]]:
+        [arrived] = arrive(delivery, number)
+        reader = PerfectReader(arrived.invoice)
+        read = reader.read
+        new = [f"Loaded {number} {change} Ltd" for change in range(changes)]
+        known: list[tuple[str, ...]] = []
+
+        def read_while_a_supplier_is_loaded(
+            pdf: bytes,
+            companies: Companies,
+        ) -> InvoiceReading:
+            assert set(new[: len(known)]) <= set(companies.supplier_names)
+            for name in new[len(known) : len(known) + 1]:
+                load_orders((replace(SUPPLIER, number=name, name=name),), ())
+            known.append(companies.supplier_names)
+            return read(pdf, companies)
+
+        monkeypatch.setattr(reader, "read", read_while_a_supplier_is_loaded)
+        outcomes = [process_next(reader, OWN_NAMES) for _ in range(turns)]
+        return arrived.id, [outcome.about for outcome in outcomes if outcome]
+
+    _, after_one = process(61035, changes=1, turns=2)
+    always, after_each = process(61036, changes=MOST_TRIES, turns=MOST_TRIES)
+
+    assert after_one == [f"{changed}It is read again", "approved"]
+    assert after_each == [
+        *[f"{changed}It is read again"] * (MOST_TRIES - 1),
+        f"{changed}waiting_for_person, supplier_missing",
+    ]
+    assert reasons_of(vera, always) == {"supplier_missing"}
+
+
 def test_a_reader_that_is_down_is_tried_again_and_then_a_person_takes_over(
     delivery: TestClient,
     vera: TestClient,

@@ -420,6 +420,32 @@ def test_a_report_leaves_every_other_file_in_its_folder_as_it_was(
     }
 
 
+def test_a_report_that_another_run_wrote_in_the_meantime_is_left_as_it_is(
+    samples: Path,
+) -> None:
+    report = samples.parent / "report.md"
+
+    def finish_another_run(file: str, answer: Answer) -> Reply:
+        if file == "0006.pdf":
+            report.write_text("The report of another run", encoding="utf-8")
+        return answer_right(file, answer)
+
+    slower = write_report(samples, finish_another_run)
+
+    assert slower.report == "The report of another run"
+    [own] = samples.parent.glob("*.new")
+    assert "| every layout | 6 | 6 (100.0%) |" in own.read_text(encoding="utf-8")
+    assert slower.exit_code == (
+        f"{report} was made by another run in the meantime, and is left as it is."
+        f" The report of this run is {own}"
+    )
+    assert {path.name for path in samples.parent.iterdir()} == {
+        "report.md",
+        own.name,
+        "samples",
+    }
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no pthread_kill")
 def test_ctrl_c_stops_at_once_and_keeps_what_was_read(
     samples: Path,

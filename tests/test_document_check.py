@@ -44,6 +44,7 @@ from tests.pdf_pages import (
 )
 lazy from invoice_approval.reading.pdf_text import PdfDocument
 
+SIGNS = ("........", ";", ":", "/", "(", "=", "\N{NO-BREAK SPACE}")
 START = SpawnProcess.start
 STOPPED = "The process that opens the PDF stopped before it was done."
 NO_ROOM = "Failed to get bitmap buffer (null pointer returned)"
@@ -174,6 +175,71 @@ def test_accounts_that_the_page_names_are_all_given() -> None:
         row: check.bank_accounts for row, check in zip(accounts, checks, strict=True)
     } == accounts
     assert {check.document_faults for check in checks} == {()}
+
+
+def test_a_sign_that_touches_an_account_does_not_hide_it() -> None:
+    both = (SAVED, OTHER)
+    address = "billing@birch.example"
+    accounts = {
+        **{f"{OTHER}{sign}{address}": both for sign in SIGNS},
+        **{f"{address}{sign}{OTHER}": both for sign in SIGNS},
+        f"_{OTHER}_": both,
+        f"[{OTHER}]({address})": both,
+        address: (SAVED,),
+        f"Write to accounts@birch.example;{address}": (SAVED,),
+    }
+
+    checks = check_all(with_rows(row) for row in accounts)
+
+    assert {
+        row: check.bank_accounts for row, check in zip(accounts, checks, strict=True)
+    } == accounts
+
+
+def test_a_sign_that_touches_an_invoice_number_does_not_hide_it() -> None:
+    several = (DocumentFault.SEVERAL_INVOICES,)
+    faults = {
+        "Commercial invoice AB-200": several,
+        **{f"Commercial invoice{sign}AB-200": several for sign in SIGNS},
+        **{f"Invoices TH26-7001{sign}AB-200": several for sign in SIGNS},
+        "Commercial invoice (AB-200)": several,
+        "Commercial invoice | AB-200": several,
+        "Invoice:TH26-7001": (),
+        "This invoice has 3 pages": (),
+        "Invoice date:14 March 2026": (),
+        "Invoice total......360.00": (),
+    }
+
+    checks = check_all(with_rows(row) for row in faults)
+
+    assert {
+        row: check.document_faults for row, check in zip(faults, checks, strict=True)
+    } == faults
+
+
+def test_a_word_joined_to_a_digit_is_part_of_an_invoice_number() -> None:
+    several = (DocumentFault.SEVERAL_INVOICES,)
+    words = ("IN", "AT", "PO", "DATE", "PAGE", "NET", "TAX", "EUR", "SEK")
+    faults = {
+        **{f"Commercial invoice {word}200": several for word in words},
+        **{f"Commercial invoice {word}-200": several for word in words},
+        "Commercial invoice IN2026-203": several,
+        "Commercial invoice IN/26/B7": several,
+        "Commercial invoice IN-AB-200": several,
+        "Invoices TH26-7001, IN2002": several,
+        "Invoices TH26-7001 and IN2002": several,
+        "Invoice in EUR 360.00": (),
+        "Invoice for order PO-7": (),
+        "Invoice to: 12 High Street": (),
+        "Invoice due:30 days": (),
+        "Invoice TH26-7001 - Page 1 of 1": (),
+    }
+
+    checks = check_all(with_rows(row) for row in faults)
+
+    assert {
+        row: check.document_faults for row, check in zip(faults, checks, strict=True)
+    } == faults
 
 
 def test_words_for_a_payment_a_credit_or_another_invoice_are_faults() -> None:

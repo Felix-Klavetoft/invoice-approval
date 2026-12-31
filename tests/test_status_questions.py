@@ -24,6 +24,7 @@ from status_questions.score import (
 )
 from tests.callers import ISSUER_KEY, private_pem
 from tests.gateway_stand_in import KEY
+from tests.os_errors import as_an_os_error_shows
 from tests.test_status_agent import NOTHING, FixedCore, FixedModel, call
 
 SHOWN = ExpectedCall(name="show_invoice", arguments={"invoice_number": "BP-102"})
@@ -172,7 +173,7 @@ def test_a_report_that_cannot_be_saved_is_still_shown(
 
     reason = str(stopped.value)
     assert reason.startswith("The report is shown but not saved. [")
-    assert str(tmp_path) in reason
+    assert as_an_os_error_shows(tmp_path) in reason
     assert "Right: 0 of 0" in capsys.readouterr().out
 
 

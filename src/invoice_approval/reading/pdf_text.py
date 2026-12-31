@@ -8,9 +8,10 @@ from base64 import a85decode
 from contextlib import contextmanager
 from importlib import import_module
 from multiprocessing import get_context
+from multiprocessing.connection import wait
 from threading import Thread
 from typing import Any, NamedTuple
-lazy from collections.abc import Callable, Generator
+lazy from collections.abc import Callable, Generator, Sequence
 lazy from multiprocessing.connection import Connection
 
 from invoice_approval.reading.reader import NotFinishedError, NotReadError, WhyNotRead
@@ -67,8 +68,9 @@ def run_within_limits[T](
         process.start()
     sender.close()
     try:
-        if not receiver.poll(MAX_SECONDS):
+        if not wait([receiver, process.sentinel], MAX_SECONDS):
             raise NotFinishedError(too_slow)
+        _expect_an_answer(wait([receiver], 0))
         result: T | WhyNotRead = receiver.recv()
     except EOFError:
         process.join()
@@ -83,6 +85,11 @@ def run_within_limits[T](
     if isinstance(result, WhyNotRead):
         raise NotReadError(result)
     return result
+
+
+def _expect_an_answer(ready: Sequence[object]) -> None:
+    if not ready:
+        raise EOFError
 
 
 @contextmanager

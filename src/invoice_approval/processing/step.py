@@ -1,3 +1,5 @@
+from dataclasses import replace
+from datetime import timedelta
 from typing import NamedTuple
 lazy from collections.abc import Callable
 lazy from uuid import UUID
@@ -22,9 +24,11 @@ from invoice_approval.reading.document_check import DocumentCheck, check_documen
 from invoice_approval.reading.reader import (
     Companies,
     InvoiceReading,
+    Missing,
     NextStep,
     NotFinishedError,
     NotReadError,
+    WhyMissing,
     words_in,
 )
 from invoice_approval.records import Text
@@ -46,6 +50,10 @@ class Outcome(NamedTuple):
 
 
 class BrokenError(Exception):
+    pass
+
+
+class OtherSuppliersError(Exception):
     pass
 
 
@@ -106,7 +114,21 @@ def read_and_match(
         outcome = try_again(turn, check, error.why.message)
         is_wrong = error.why.next_step is NextStep.CORRECT_SETTINGS
         return outcome._replace(settings_are_wrong=is_wrong)
-    return save(turn, check, reading)
+    try:
+        return save(turn, check, reading, companies.supplier_names)
+    except OtherSuppliersError:
+        return read_again(turn, check, reading)
+
+
+def read_again(turn: Turn, check: DocumentCheck, reading: InvoiceReading) -> Outcome:
+    fault = "The names of the suppliers changed while the invoice was read."
+    if turn.tries < MOST_TRIES:
+        with transaction(CALLER) as connection:
+            put_off(connection, turn, timedelta(0))
+        return Outcome(turn.invoice_id, f"{fault} It is read again")
+    without_supplier = replace(reading, supplier=Missing(WhyMissing.NO_SOURCE))
+    outcome = save(turn, check, without_supplier)
+    return outcome._replace(about=f"{fault} {outcome.about}")
 
 
 def try_again(turn: Turn, check: DocumentCheck | None, fault: str) -> Outcome:
@@ -135,6 +157,7 @@ def save(
     turn: Turn,
     check: DocumentCheck,
     result: InvoiceReading | NotRead | None,
+    read_with: tuple[str, ...] | None = None,
 ) -> Outcome:
     taken = take_from(result) if isinstance(result, InvoiceReading) else None
     values = NOTHING_READ.model_copy(
@@ -150,6 +173,8 @@ def save(
         if is_first and taken is not None:
             save_sources(connection, turn.invoice_id, taken.sources)
         matching = match_invoice(connection, turn.invoice_id)
+        if is_first and read_with not in {None, read_supplier_names(connection)}:
+            raise OtherSuppliersError
         state = read_state(connection, turn.invoice_id)
     reasons = () if matching is None else matching.reasons
     return Outcome(turn.invoice_id, ", ".join([state, *reasons]))

@@ -216,15 +216,28 @@ def _write(report: Path, samples: Samples, run: Run, progress: Progress) -> None
         [_check(samples, sample, progress) for sample in samples.answers],
         {file: attempt.seconds for file, attempt in progress.attempts.items()},
     )
+    written = _write_beside_others(report, text)
+    progress.delete()
+    if written != report:
+        sys.exit(
+            f"{report} was made by another run in the meantime, and is left as it is. "
+            f"The report of this run is {written}",
+        )
+    sys.stdout.write(f"Wrote {report}\n")
+
+
+def _write_beside_others(report: Path, text: str) -> Path:
     unfinished = report.with_name(f"{token_hex(8)}.new")
     try:
         with unfinished.open("x", encoding="utf-8") as file:
             file.write(text)
-        unfinished.replace(report)
-    finally:
+        report.touch(exist_ok=False)
+    except FileExistsError:
+        return unfinished
+    except BaseException:
         unfinished.unlink(missing_ok=True)
-    progress.delete()
-    sys.stdout.write(f"Wrote {report}\n")
+        raise
+    return unfinished.replace(report)
 
 
 def _check(

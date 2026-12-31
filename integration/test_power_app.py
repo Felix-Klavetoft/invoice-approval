@@ -143,9 +143,7 @@ def test_a_person_corrects_and_approves_an_invoice(
         },
     ]
     assert app.screen == "InvoiceScreen"
-    assert app.sees("MessageOnInvoice") == (
-        "Your correction is saved. The invoice still waits."
-    )
+    assert app.sees("MessageOnInvoice") == "Your correction is saved."
 
     tick_every_reason(app)
     app.click("Approve")
@@ -212,9 +210,7 @@ def test_a_person_fills_in_an_invoice_without_values(
     app.write("ValueInput", "2026-03-14", row=4)
     app.click("SaveCorrection")
 
-    assert app.sees("MessageOnInvoice") == (
-        "Your correction is saved. The invoice still waits."
-    )
+    assert app.sees("MessageOnInvoice") == "Your correction is saved."
     corrected = omar.get(f"/invoices/{invoice_id}").json()["values"]
     assert corrected["date"] == "2026-03-14"
     assert corrected["lines"] == []
@@ -260,7 +256,7 @@ def test_a_large_total_needs_two_people(
         said.append(app.sees("MessageOnInvoice"))
 
     assert said == [
-        "Your approval is saved. Another person has to approve it too.",
+        "Your approval is saved.",
         "The invoice is approved.",
     ]
     assert state_of(admin, invoice_id) == "approved"
@@ -403,9 +399,7 @@ def test_a_form_is_locked_until_its_save_is_answered(
     if answer == "saved":
         assert app.screen == "InvoiceScreen"
         assert app.sees("InvoiceTitle") == "Invoice B-15"
-        assert app.sees("MessageOnInvoice") == (
-            "Your correction is saved. The invoice still waits."
-        )
+        assert app.sees("MessageOnInvoice") == "Your correction is saved."
         app.click("Correct")
     else:
         assert app.screen == "CorrectionScreen"
@@ -629,7 +623,7 @@ def test_a_correction_that_moves_the_invoice_away_ends_on_the_list(
 
     assert app.screen == "WaitingScreen"
     assert app.sees("MessageOnList") == (
-        "Your correction is saved. The invoice still waits."
+        "Your correction is saved."
         " The invoice does not exist, or somebody else is responsible for it."
     )
     corrected = vera.get(f"/invoices/{invoice_id}").json()

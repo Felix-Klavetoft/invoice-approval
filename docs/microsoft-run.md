@@ -189,7 +189,7 @@ Do the first ten rows as the first user.
 | --- | --- |
 | Open the app | The invoices A to D, with the total and the reasons. One from the test of the work connector can also be there. Leave that one alone |
 | Open invoice A | Its page, its values and its reasons |
-| Press **Correct**, empty the date and save | The form is locked until the core has answered. Then "Your correction is saved. The invoice still waits." The date is `Missing` |
+| Press **Correct**, empty the date and save | The form is locked until the core has answered. Then "Your correction is saved.", and the invoice still waits for a person. The date is `Missing` |
 | Press **Correct** again, write the date as in `2026-03-14` and save | The date is back. If no reason is left, the app says that the invoice goes through |
 | Go back to the list and open invoice B | **Approve** cannot be used until every reason is ticked |
 | Tick every reason and press **Approve** | "The invoice is approved." The core has the state `approved` |

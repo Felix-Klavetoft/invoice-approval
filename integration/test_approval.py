@@ -580,6 +580,19 @@ def test_an_invoice_that_is_rejected_after_one_approval_confirms_no_account(
     assert match_next("Yarrow", "2") == ("bank_account_changed",)
 
 
+def test_an_account_that_is_written_in_another_way_is_no_change(
+    vera: TestClient,
+) -> None:
+    load("Mimosa", responsible=OMAR)
+    change_account("Mimosa", ACCOUNT.lower().replace(" ", ""), who=f"user {VERA}")
+    invoice_id = waiting("Mimosa", "M-1")
+
+    seen = as_seen(vera, invoice_id)
+
+    assert seen["accepted_reasons"] == [NOT_CHECKED]
+    assert approve(vera, invoice_id).json()["state"] == "approved"
+
+
 def test_the_first_load_of_a_supplier_is_no_change_of_its_account(
     vera: TestClient,
 ) -> None:

@@ -7,8 +7,10 @@ lazy from collections.abc import Collection, Iterator, Sequence
 from invoice_approval.reading.labels import (
     AMOUNTS,
     LABELS_OF_NUMBERS_AND_NAMES,
+    MONEY_NAMES,
     TOTALS,
     Label,
+    classify,
 )
 from invoice_approval.reading.printed import (
     CURRENCY,
@@ -18,7 +20,6 @@ from invoice_approval.reading.printed import (
     PERCENT,
     find_dates,
     has_a_sign,
-    read_date,
     read_money,
     read_number,
 )
@@ -36,10 +37,22 @@ lazy from invoice_approval.reading.page import Document, Segment
 lazy from invoice_approval.reading.reader import Place, Source, Value
 
 MOST_PARTS = 10
-NUMBERS = re.compile(rf"(?<![\d.,]){NUMBER}(?!\s*%)")
-BEFORE_AN_AMOUNT = re.compile(rf"(?:{CURRENCY}|¥)\s?$")
+LONGEST_LEADER = 1000
+SIGNS = r"(?:[^\w\s$€£¥]|_)*"
+NUMBERS = re.compile(r"(?<!\d)(?<!\d[.,])\d++(?:[.,]\d++)*+(?!\s*%)")
+PERCENTAGES_WITHOUT_THE_LAST_DIGIT = re.compile(
+    rf"(?:(?P<currency>(?:{CURRENCY}|¥)\s?)|(?<![\d.,]))\d[\d.,]*(?=\d\s*%)",
+)
+BEFORE_AN_AMOUNT = re.compile(
+    rf"(?:{CURRENCY}|¥)(?:[:=]?\s?{SIGNS}|(?:\s?\.){{2,}}\s?)$",
+)
+AFTER_AN_AMOUNT = re.compile(
+    rf"(?:{SIGNS}(?:\s{SIGNS})?|(?:\s?\.){{2,}}\s?)(?:{CURRENCY}|¥)",
+)
+BEFORE_CENTS_ALONE = re.compile(r"(?:^|\s)[.,]$")
+CENTS = re.compile(r"\d\d")
+SIGNS_AT_THE_END = re.compile(r"(?<=[^\W_])[\W_]+$")
 OTHER_NAME = re.compile(r"[^\W\d_]{4}")
-AFTER_AN_AMOUNT = re.compile(rf"\s?(?:{CURRENCY}|¥)")
 
 
 class Amount(NamedTuple):
@@ -309,7 +322,10 @@ def _find_amounts(
             and _has_an_unexplained_number(segment.text)
         ):
             yield Amount(frozenset(), segment.source(), segment.row, None)
-        for amount in _amounts_in(segment, end):
+        others = list(_amounts_in(segment, end))
+        if is_a_sum and not number and not others and _is_unread(segment.text[start:]):
+            others = [Amount(frozenset(), segment.source(start), segment.row, None)]
+        for amount in others:
             yield amount._replace(is_in_a_tax_label=segment in tax_labels)
 
 
@@ -325,16 +341,37 @@ def _has_another_name(document: Document, label: Segment, amount: Segment) -> bo
 
 def _amounts_in(segment: Segment, end: int) -> Iterator[Amount]:
     text = segment.text[:end]
+    for found in PERCENTAGES_WITHOUT_THE_LAST_DIGIT.finditer(text):
+        if found["currency"] or HAS_CENTS.search(found[0]):
+            yield Amount(
+                frozenset(),
+                segment.source(*found.span()),
+                segment.row,
+                None,
+            )
+    dates = {
+        found.span()
+        for found in re.finditer(NUMBER, text)
+        if find_dates(found[0]) == [(0, len(found[0]))]
+    }
     for found in NUMBERS.finditer(text):
         number = found[0]
+        before = text[max(0, found.start() - LONGEST_LEADER) : found.start()]
         is_money = (
             HAS_CENTS.search(number)
-            or BEFORE_AN_AMOUNT.search(text[: found.start()])
+            or (CENTS.fullmatch(number) and BEFORE_CENTS_ALONE.search(before))
+            or BEFORE_AN_AMOUNT.search(before)
             or AFTER_AN_AMOUNT.match(text, found.end())
+            or classify(SIGNS_AT_THE_END.sub("", before)) in {Label.TAX, *TOTALS}
         )
-        if is_money and not read_date(number):
+        if is_money and found.span() not in dates:
             source = segment.source(*found.span())
             yield Amount(read_number(number), source, segment.row, None)
+
+
+def _is_unread(text: str) -> bool:
+    has_words = re.search(r"[^\W\d_]", MONEY_NAMES.sub(" ", text))
+    return not has_words and _has_an_unexplained_number(text)
 
 
 def _has_an_unexplained_number(text: str) -> bool:

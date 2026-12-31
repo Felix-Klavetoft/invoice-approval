@@ -48,7 +48,7 @@ The program goes through the queue once. With `--keep-going` it looks for new in
 1. It takes a turn: a row in `reading_turns` that keeps other programs from the invoice for five minutes.
 2. It [checks the PDF file](document-check.md), whichever reader is chosen. A file with the fault `hidden_text` or `not_readable` is not sent to a reader. Its values are left empty, and it goes to a person.
 3. The reader reads the file, as [reading.md](reading.md) and [foundry-reader.md](foundry-reader.md) describe. Files with the other faults are read too, so that the person sees the values. The faults still stop the invoice, whatever the reader answers.
-4. It saves the values and their sources, [matches](matching.md) the invoice and saves the outcome, all in one transaction.
+4. It saves the values and their sources, [matches](matching.md) the invoice and saves the outcome, all in one transaction. If the names of the suppliers are not the ones that the reader was given in step 3, it saves nothing, and the invoice is [read again](#when-a-supplier-is-loaded-during-the-reading).
 
 No transaction is open while the file is checked and read, so nothing in the database is locked by a slow model.
 
@@ -59,6 +59,10 @@ Stop the program at any time and run it again. Until step 4 is saved, only the t
 - **Ctrl-C or SIGTERM** gives the turn back. The next run can take the invoice at once.
 - **A program that is killed** keeps its turn until the five minutes are over. The next program then takes the invoice.
 - **Several programs at once** take different invoices. If one is so slow that another gets its invoice, the first that finishes saves its result and the other saves nothing.
+
+## When a supplier is loaded during the reading
+
+The reader finds the supplier among the names that are saved when it starts. If a supplier is loaded or gets another name before the outcome is saved, the reader may have chosen the wrong one. The invoice then stays in the state `received` and can be taken again at once. This uses one of its five tries. If the names have changed again in the last try, the values are saved without the supplier, and the invoice goes to a person with the reason `supplier_missing`.
 
 ## When the reader does not answer
 

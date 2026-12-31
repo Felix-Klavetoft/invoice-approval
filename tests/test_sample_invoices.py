@@ -20,6 +20,7 @@ from invoice_approval.sample_invoices.answers import (
     Shown,
 )
 from invoice_approval.sample_invoices.model import PurchaseOrder, Supplier
+from tests.os_errors import as_an_os_error_shows
 
 COUNT = 45
 DATE_FORMATS = {
@@ -413,6 +414,6 @@ def test_a_folder_that_cannot_be_used_is_named(
 
     reason = str(not_written.value)
     assert reason.startswith("The sample invoices are not written. [")
-    assert str(tmp_path / "file") in reason
+    assert as_an_os_error_shows(tmp_path / "file") in reason
     assert not_opened.value.code == 2
     assert f"Permission denied: '{tmp_path.name}'" in capsys.readouterr().err

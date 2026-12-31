@@ -91,4 +91,4 @@ class Progress:
         self.attempts[attempt.file] = attempt
 
     def delete(self) -> None:
-        self._file.unlink()
+        self._file.unlink(missing_ok=True)

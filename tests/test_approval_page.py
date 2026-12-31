@@ -356,7 +356,7 @@ def test_a_correction_sends_the_whole_set_without_removed_and_empty_lines(
             },
         },
     ]
-    assert "Your correction is saved. The invoice still waits." in page.text
+    assert "Your correction is saved." in page.text
     assert "Your correction is saved." not in vera.get(INVOICE).text
 
 
@@ -544,6 +544,33 @@ def test_an_approval_names_the_versions_and_the_ticked_reasons(
     assert "Another person has to approve it too." in after
     assert "Approved so far by vera." in text_of(after)
     assert f'action="{INVOICE}/approve"' not in after
+
+
+def test_the_word_about_a_decision_does_not_say_that_a_rejected_invoice_waits(
+    core: FakeCore,
+    vera: TestClient,
+) -> None:
+    review = an_invoice()["review"] | {"people_needed": 2}
+    waits = an_invoice(review=review)
+    rejected = an_invoice(state="rejected", rejected_because="Cancelled", review=None)
+    said: list[str] = []
+    for decision, path in (("approvals", "approve"), ("corrections", "correct")):
+        core.answers[INVOICE] = (200, waits)
+        core.answers[f"{INVOICE}/{decision}"] = (200, {"state": "waiting_for_person"})
+        if path == "correct":
+            sent = a_correction(vera)
+        else:
+            sent = form_of(vera.get(INVOICE).text, f"{INVOICE}/approve")
+        core.answers[INVOICE] = (200, rejected)
+        said.append(text_of(vera.post(f"{INVOICE}/{path}", data=sent).text))
+
+    [after_approval, after_correction] = said
+    assert "Your approval is saved." in after_approval
+    assert "Your correction is saved." in after_correction
+    for page in said:
+        assert "Rejected, because: Cancelled" in page
+        assert "has to approve" not in page
+        assert "still waits" not in page
 
 
 def test_a_reason_that_nobody_can_accept_leaves_no_way_to_approve(

@@ -30,7 +30,7 @@ With({title: Draft.title},
                 title & "Your correction is saved.",
                 answer.state = "approved",
                 "Your correction is saved. The invoice now goes through and is approved.",
-                "Your correction is saved. The invoice still waits."
+                "Your correction is saved."
             ));
             If(App.ActiveScreen = CorrectionScreen, Navigate(InvoiceScreen))
         )

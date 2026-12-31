@@ -464,7 +464,7 @@ def refuse_who_changed_the_account(
 ) -> None:
     changes = connection.execute(
         """
-        SELECT new_value ->> 'bank_account', bank_account
+        SELECT old_value ->> 'bank_account', new_value ->> 'bank_account', bank_account
         FROM history JOIN suppliers ON suppliers.id = record_id
         WHERE table_name = 'suppliers' AND record_id = %s
             AND who = current_setting('invoicing.caller')
@@ -472,7 +472,10 @@ def refuse_who_changed_the_account(
         """,
         [supplier_id],
     )
-    if any(is_same_account(given, current) for given, current in changes):
+    if any(
+        is_same_account(given, current) and not is_same_account(before, given)
+        for before, given, current in changes
+    ):
         message = (
             "You changed the supplier's bank account to the one it has now. Another"
             " person has to approve its invoices."

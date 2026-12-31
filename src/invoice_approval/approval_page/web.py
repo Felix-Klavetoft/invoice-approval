@@ -48,12 +48,12 @@ NOT_LOCAL = (
     "The core service is not in local mode, and this page only works with local mode."
 )
 APPROVED = "The invoice is approved."
-ONE_MORE_PERSON = "Your approval is saved. Another person has to approve it too."
+APPROVAL_SAVED = "Your approval is saved."
 REJECTED = "The invoice is rejected."
 CORRECTED_AND_APPROVED = (
     "Your correction is saved. The invoice now goes through and is approved."
 )
-CORRECTED_AND_WAITS = "Your correction is saved. The invoice still waits."
+CORRECTION_SAVED = "Your correction is saved."
 NO_LONGER_YOURS = "Somebody else is now responsible for it, or nobody is."
 WRITE_WHY = (
     "Write why you reject it, with at most 200 characters on one line. Text that you"
@@ -395,7 +395,7 @@ async def post_correction(
 async def save_correction(visit: Visit, invoice_id: UUID, draft: Draft) -> Response:
     decided = await visit.decide(f"{invoice_id}/corrections", draft.to_send())
     is_approved = decided.state == "approved"
-    saved = CORRECTED_AND_APPROVED if is_approved else CORRECTED_AND_WAITS
+    saved = CORRECTED_AND_APPROVED if is_approved else CORRECTION_SAVED
     if await visit.sees(invoice_id):
         return tell_at(place_of(invoice_id), visit, saved)
     return tell_at("/", visit, f"{saved} {NO_LONGER_YOURS}")
@@ -413,7 +413,7 @@ async def post_approval(invoice_id: UUID, form: OwnForm, visit: TheVisit) -> Res
     except RefusedError as error:
         return await invoice_page(visit, invoice_id, refusal=error)
     is_approved = decided.state == "approved"
-    notice = APPROVED if is_approved else ONE_MORE_PERSON
+    notice = APPROVED if is_approved else APPROVAL_SAVED
     return tell_at(place_of(invoice_id), visit, notice)
 
 

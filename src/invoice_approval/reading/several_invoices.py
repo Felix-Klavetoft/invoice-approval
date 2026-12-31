@@ -3,12 +3,16 @@ from collections import defaultdict
 lazy from collections.abc import Callable, Sequence
 lazy from decimal import Decimal
 
-from invoice_approval.reading.facts import codes_at
+from invoice_approval.reading.facts import codes_at, is_code
 from invoice_approval.reading.labelled import find_labelled
 from invoice_approval.reading.labels import TOTALS, Label
-from invoice_approval.reading.printed import read_money
+from invoice_approval.reading.printed import CODES, read_money
 from invoice_approval.reading.reader import words_in
-from invoice_approval.reading.wording import plain_words, says
+from invoice_approval.reading.wording import (
+    name_dates_and_accounts,
+    plain_words,
+    says,
+)
 lazy from invoice_approval.reading.labelled import Labelled
 lazy from invoice_approval.reading.page import Document, Segment
 
@@ -20,9 +24,19 @@ INVOICE = re.compile(r"invoic")
 SHORT_FOR_INVOICE = re.compile(r"\binv\b")
 TITLE = re.compile(rf"{KIND}invoice(?: {CODE})*")
 TITLE_WITHOUT_A_NUMBER = re.compile(rf"{KIND}invoice")
+NO_CODE = rf"(?:to|for|due|in|on|of|by|at|date|page|po|vat|tax|net|{'|'.join(CODES)})"
+END = r"(?![^\W\d_])"
+JOINING_SIGN = r"(?:[^\w\s:;,=]|_)"
+ALONE = rf"(?!{JOINING_SIGN}?[^\W_])"
 INVOICE_WITH_A_NUMBER = re.compile(
-    rf"\binvoices?(?: {NUMBER})?(?: its number)? {CODE}",
+    rf"(?:invoices?|(?<![^\W_])inv)(?:{END}|(?=(?-i:[A-Z]{{1,4}})[^\w\s]?\d))"
+    rf"(?:[\W_]*{NUMBER}{END})?"
+    rf"(?:[\W_]*its_number(?:[\W_]*(?:and|or|to|{NUMBER}){END})?)*"
+    rf"[\W_]*(?!{NO_CODE}{ALONE})"
+    rf"(?:(?:[^\W\d_]+{JOINING_SIGN}){{0,9}}[^\W\d_]*|(?-i:[A-Z]{{1,4}})[\W_]{{1,3}})\d",
+    re.IGNORECASE,
 )
+OTHER_KIND_OF_INVOICE = re.compile(r"(?:[^\W\d]+ ){1,2}(?<!of )invoices?")
 HARMLESS_ON_A_LATER_PAGE = re.compile(
     rf"(?:{PAGE} )?{KIND}invoice(?: {NUMBER})? its number"
     rf"(?: continued| {PAGE}|(?: of| dated)? a date)*"
@@ -54,17 +68,25 @@ def has_several_invoices(document: Document, page_count: int) -> bool:
     labelled = find_labelled(document, ())
     own_number = _find_own_number(labelled)
 
-    def words_of(text: str) -> str:
+    def without_own_number(text: str) -> str:
         text = text.replace("#", " number ")
-        if own_number:
-            text = own_number.sub(" its_number ", text)
-        return SHORT_FOR_INVOICE.sub("invoice", plain_words(text))
+        return own_number.sub(" its_number ", text) if own_number else text
 
-    return (
+    def words_of(text: str) -> str:
+        plain = plain_words(without_own_number(text))
+        return SHORT_FOR_INVOICE.sub("invoice", plain)
+
+    return bool(
         _has_another_number(labelled, words_of)
+        or any(
+            _names_another_number(without_own_number(segment.text))
+            for segment in document.segments
+            if segment.page == 1
+        )
+        or (own_number and _has_a_number_at_another_kind(document, words_of))
         or _has_another_heading(document, words_of)
         or _has_another_total(labelled)
-        or _has_a_wrong_page_number(document, labelled, page_count)
+        or _has_a_wrong_page_number(document, labelled, page_count),
     )
 
 
@@ -149,26 +171,43 @@ def _find_own_number(labelled: Sequence[Labelled]) -> re.Pattern[str] | None:
     return None
 
 
+def _names_another_number(text: str) -> bool:
+    return INVOICE_WITH_A_NUMBER.search(name_dates_and_accounts(text)) is not None
+
+
+def _has_a_number_at_another_kind(
+    document: Document,
+    words_of: Callable[[str], str],
+) -> bool:
+    return any(
+        is_code(segment.text)
+        and (segment.text.isdigit() or not read_money(segment.text))
+        and words_of(segment.text) != "its number"
+        and any(
+            label and OTHER_KIND_OF_INVOICE.fullmatch(words_of(label.text))
+            for label in (document.left_of(segment), document.above(segment))
+        )
+        for segment in document.segments
+        if segment.page == 1
+    )
+
+
 def _has_another_heading(
     document: Document,
     words_of: Callable[[str], str],
 ) -> bool:
     first_page = [words_of(each.text) for each in document.segments if each.page == 1]
     later_rows = [row for row in document.rows if row[0].page > 1]
-    return (
-        len(list(filter(TITLE_WITHOUT_A_NUMBER.fullmatch, first_page))) > 1
-        or any(map(INVOICE_WITH_A_NUMBER.search, first_page))
-        or any(
-            says(
-                INVOICE,
-                "".join(
-                    words
-                    for words in [words_of(each.text) for each in row]
-                    if not HARMLESS_ON_A_LATER_PAGE.fullmatch(words)
-                ),
-            )
-            for row in later_rows
+    return len(list(filter(TITLE_WITHOUT_A_NUMBER.fullmatch, first_page))) > 1 or any(
+        says(
+            INVOICE,
+            "".join(
+                words
+                for words in [words_of(each.text) for each in row]
+                if not HARMLESS_ON_A_LATER_PAGE.fullmatch(words)
+            ),
         )
+        for row in later_rows
     )
 
 

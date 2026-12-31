@@ -122,7 +122,7 @@ A total of 10000 or more needs approvals from two different people. The first ap
 
 After a change of the supplier's account, every invoice from the supplier gets the reason `bank_account_changed`. It lasts until a person has approved one of them. [matching.md](matching.md#the-reasons) says exactly when.
 
-A person whose change gave the supplier the bank account it has now cannot approve the supplier's invoices, also not as one of two. A correction from that person is refused if the invoice would go through. The history says who made the change. The same account written with other spaces or in other letter case counts as the same.
+A person whose change gave the supplier the bank account it has now cannot approve the supplier's invoices, also not as one of two. A correction from that person is refused if the invoice would go through. The history says who made the change. The same account written with other spaces or in other letter case counts as the same, so a person who only changed how it is written can approve.
 
 The first load of a supplier is not a change, so the person who loaded a new supplier can approve its invoices.
 
