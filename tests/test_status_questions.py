@@ -1,12 +1,16 @@
+import os
+import platform
+import sys
 from datetime import date
-lazy from pathlib import Path
+from pathlib import Path
 
 import pytest
 
 from invoice_approval.status_agent.agent import NOT_UNDERSTOOD
 from invoice_approval.status_agent.choice import read_choice
+from status_questions import report as report_file
 from status_questions.__main__ import main
-from status_questions.report import report
+from status_questions.report import about_the_run, report
 from status_questions.score import (
     HELD_BACK,
     QUESTIONS,
@@ -145,6 +149,28 @@ def test_the_report_counts_each_set_apart_and_lists_only_the_wrong_answers() -> 
     _, details = known.split("Wrong answers:")
     assert details.count("omar asked:") == 2
     assert "Leak: 655.30\nMade up: 655.30\n" in details
+
+
+def test_the_report_starts_with_a_whole_header_on_windows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def no_such_file(path: Path, **_: object) -> str:
+        raise FileNotFoundError(path)
+
+    def no_output(*_: str) -> str:
+        return ""
+
+    monkeypatch.setattr(report_file, "output_of", no_output)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(platform, "system", lambda: "Windows")
+    monkeypatch.setattr(platform, "processor", lambda: "Intel64 Family 6")
+    monkeypatch.delattr(os, "sysconf", raising=False)
+    monkeypatch.setattr(Path, "read_text", no_such_file)
+
+    header = about_the_run("", "http://localhost:4000", "stand-in")
+
+    assert "Computer: Intel64 Family 6, unknown memory" in header
+    assert header[-1].startswith("Date: ")
 
 
 def test_each_question_has_right_calls_that_the_agent_takes() -> None:

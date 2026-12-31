@@ -124,7 +124,8 @@ def account(text: str) -> str:
 
 
 def moment(when: datetime) -> str:
-    return f"{when.astimezone():%-d %B %Y, %H:%M}"
+    local = when.astimezone()
+    return f"{local.day} {local:%B %Y, %H:%M}"
 
 
 def how_long(since: datetime, now: datetime) -> str:

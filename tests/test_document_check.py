@@ -313,6 +313,7 @@ def test_ctrl_c_while_the_pdf_process_starts_gives_a_plain_message(
     monkeypatch: pytest.MonkeyPatch,
     capfd: pytest.CaptureFixture[str],
 ) -> None:
+    assert sys.platform != "win32"
     invoice = tmp_path / "invoice.pdf"
     invoice.write_bytes(with_rows("Deposit | 60.00"))
     start = SpawnProcess.start

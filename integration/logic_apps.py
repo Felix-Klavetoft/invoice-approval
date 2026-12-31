@@ -4,6 +4,7 @@ import secrets
 import signal
 import socket
 import subprocess
+import sys
 import time
 from base64 import b64encode
 from contextlib import contextmanager
@@ -87,6 +88,8 @@ class Programs:
         return self.work / f"{name}.log"
 
     def stop(self) -> None:
+        if sys.platform == "win32":
+            return
         for process in reversed(self.started):
             for sent in (signal.SIGTERM, signal.SIGKILL):
                 try:

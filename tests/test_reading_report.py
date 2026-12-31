@@ -404,6 +404,7 @@ def test_ctrl_c_stops_at_once_and_keeps_what_was_read(
     samples: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    assert sys.platform != "win32"
     waiting = threading.get_ident()
     handler = signal.signal(signal.SIGINT, signal.default_int_handler)
 

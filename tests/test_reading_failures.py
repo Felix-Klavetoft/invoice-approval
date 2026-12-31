@@ -281,6 +281,7 @@ def test_ctrl_c_stops_the_command_without_a_traceback(
     invoice, suppliers = tmp_path / "invoice.pdf", tmp_path / "suppliers.json"
     invoice.write_bytes(draw("Total: 10.00"))
     suppliers.write_text("[]", encoding="utf-8")
+    assert sys.platform != "win32"
     names = ["--suppliers", str(suppliers), "--own-name", "Halvermere"]
     waiting = threading.get_ident()
     handler = signal.signal(signal.SIGINT, signal.default_int_handler)

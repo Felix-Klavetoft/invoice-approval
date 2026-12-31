@@ -207,6 +207,12 @@ def a_correction(browser: TestClient, **changes: object) -> Json:
     } | changes
 
 
+def test_a_date_is_written_without_a_zero_before_the_day() -> None:
+    noon = datetime(2026, 3, 5, 12, 0, tzinfo=UTC)
+
+    assert re.fullmatch(r"5 March 2026, \d\d:\d\d", words.moment(noon))
+
+
 def test_the_list_says_in_words_what_waits_and_why(
     core: FakeCore,
     vera: TestClient,

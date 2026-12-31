@@ -1,11 +1,13 @@
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from typing import Any, NamedTuple
+from unittest.mock import patch
 lazy from collections.abc import Callable, Iterable
 
 from reportlab.lib.colors import HexColor
 from reportlab.pdfgen.canvas import Canvas
 
+from invoice_approval.reading import pdf_text
 from invoice_approval.reading.document_check import DocumentCheck, check_document
 from invoice_approval.sample_invoices.sheet import Font
 
@@ -84,5 +86,6 @@ def _write_rows(canvas: PdfCanvas, rows: Iterable[str]) -> None:
 
 
 def check_all(pdfs: Iterable[bytes]) -> list[DocumentCheck]:
-    with ThreadPoolExecutor(CHECKS_AT_ONCE) as pool:
+    enough_on_a_slow_machine = patch.object(pdf_text, "MAX_SECONDS", 60)
+    with enough_on_a_slow_machine, ThreadPoolExecutor(CHECKS_AT_ONCE) as pool:
         return list(pool.map(check_document, pdfs))

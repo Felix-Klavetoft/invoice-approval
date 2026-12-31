@@ -2,6 +2,7 @@ import asyncio
 import os
 import platform
 import subprocess
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 lazy from collections.abc import Mapping, Sequence
@@ -69,7 +70,6 @@ def details_of(judged: Judged) -> str:
 def about_the_run(options: str, gateway: str, model: str) -> list[str]:
     commit = output_of("git", "rev-parse", "HEAD")
     changed = output_of("git", "status", "--porcelain").splitlines()
-    memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
     system = f"{platform.system()} {platform.release()}"
     return [
         "Status questions with the local stand-in for Copilot Studio",
@@ -78,15 +78,25 @@ def about_the_run(options: str, gateway: str, model: str) -> list[str]:
         f"Model: {model}",
         f"Gateway, as given in the command: {gateway}",
         f"Versions: Python {platform.python_version()}, {system}",
-        f"Computer: {chip()}, {memory / GIB:.0f} GB",
+        f"Computer: {chip()}, {memory()}",
         f"Date: {datetime.now(UTC):%Y-%m-%d %H:%M} UTC",
     ]
+
+
+def memory() -> str:
+    if sys.platform == "win32":
+        return "unknown memory"
+    size = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    return f"{size / GIB:.0f} GB"
 
 
 def chip() -> str:
     if platform.system() == "Darwin":
         return output_of("sysctl", "-n", "machdep.cpu.brand_string")
-    cpu = Path("/proc/cpuinfo").read_text(encoding="utf-8")
+    try:
+        cpu = Path("/proc/cpuinfo").read_text(encoding="utf-8")
+    except OSError:
+        return platform.processor() or platform.machine()
     names = [line for line in cpu.splitlines() if line.startswith("model name")]
     return names[0].partition(": ")[2] if names else platform.machine()
 
