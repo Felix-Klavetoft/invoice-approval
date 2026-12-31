@@ -807,6 +807,15 @@ UNREGISTERED_BELOW: list[Text] = [(50, 787, "Unregistered Newcomer Ltd")]
             id="the date of a delivery note",
         ),
         pytest.param(
+            "date",
+            {
+                "date": beside(746, "Date", "Pending", 300),
+                "more": beside(530, "Work completed", "16 March 2026", 50),
+            },
+            NO_SOURCE,
+            id="a date for something else when the date is pending",
+        ),
+        pytest.param(
             "invoice_number",
             {
                 "number": [(300, 760, "Invoice 1187")],

@@ -28,16 +28,17 @@ def find_accounts(document: Document) -> tuple[str, ...] | None:
     accounts: dict[str, None] = {}
     labels: set[Segment] = set()
     explained: set[Segment | None] = set()
+    has_a_part = False
     for segment in document.segments:
         text = EMAIL_ADDRESS.sub(" ", segment.text)
-        if _has_part_of_an_account(ACCOUNT.sub("|", text)):
-            return None
+        has_a_part |= _has_part_of_an_account(ACCOUNT.sub("|", text))
         if ACCOUNT_LABEL.search(text):
             labels.add(segment)
         if found := ACCOUNT.findall(text):
             accounts |= dict.fromkeys(account.replace(" ", "") for account in found)
             explained |= {segment, document.left_of(segment), document.above(segment)}
-    return None if labels - explained else tuple(accounts)
+    may_lack_one = has_a_part or not labels <= explained
+    return None if may_lack_one and len(accounts) <= 1 else tuple(accounts)
 
 
 def _has_part_of_an_account(text: str) -> bool:

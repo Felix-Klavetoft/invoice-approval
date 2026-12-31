@@ -80,7 +80,7 @@ A correction gets 422 for these values:
 
 An invoice can be saved with an older date, since the reader has no limit for it. An invoice from before these limits can also have such a text. Neither value keeps you from approving or rejecting the invoice, but a correction gets 422 while the value stays. Change it in the same correction, or send `null` for it.
 
-An amount sent as `5E+3` is saved, shown and exported as `5000`.
+An amount sent as `5E+3` is saved, shown and exported as `5000`. An amount with an underscore, such as `12_50`, or with a digit other than 0 to 9 gets 422.
 
 `values` from `GET /invoices/<id>` also has `bank_accounts` and `document_faults`, which were found in the file, and `not_read`, which says why the reader gave no values. They cannot be corrected. A correction that names one of them gets 422, so leave them out.
 
@@ -99,14 +99,14 @@ The corrected invoice is matched in the same transaction. It then goes through, 
 An approval names what the person saw:
 
 ```
-{"invoice_version": 3, "purchase_order_version": 1, "supplier_version": 1, "rules_version": 3, "accepted_reasons": ["total_too_large"]}
+{"invoice_version": 3, "purchase_order_version": 1, "supplier_version": 1, "rules_version": 4, "accepted_reasons": ["total_too_large"]}
 ```
 
 The service locks the same rows as the matching and runs the rules again. It refuses the approval when one of the versions is another one, or when `accepted_reasons` are not exactly the reasons that hold.
 
 A person may accept these reasons after a look at the file: `total_too_large`, `tax_too_high`, `document_not_checked`, `hidden_text`, `not_readable`, `payment_made`, `several_invoices`, `bank_account_not_known`, `bank_account_changed`, `invoice_number_unclear`, `same_number_rejected` and each reason that ends with `_unsure`. Every other reason has to be solved first, by a correction or by a changed order or supplier. Otherwise the invoice can only be rejected.
 
-Two kinds of invoices can never be approved, and `can_only_be_rejected` is true for them: a credit note, and an invoice whose file names more than one bank account. The rules compare the accounts with the one saved account of the supplier, and no correction changes what was found in the file.
+Three kinds of invoices can never be approved, and `can_only_be_rejected` is true for them: a credit note, an invoice whose file names more than one bank account, and an invoice with the reason `check_not_finished`, since nobody knows if its file is one of the other two. The rules compare the accounts with the one saved account of the supplier, and no correction changes what was found in the file.
 
 `payment_made` and `several_invoices` can be wrong alarms: [the check](document-check.md#payments) stops an invoice that only says `Balance due`. Accept them when the file shows that nothing is paid, or that it holds one invoice. Correct or reject an invoice that is paid in part or in full. The service cannot see the difference, so the history says who accepted which reason.
 

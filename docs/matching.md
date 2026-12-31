@@ -70,6 +70,7 @@ The pick follows from the invoice's `id`. The database makes the `id` when the i
 | Reason | When |
 | --- | --- |
 | `credit_note`, `several_invoices`, `hidden_text`, `not_readable`, `payment_made` | `document_faults` names it. [document-check.md](document-check.md) says when |
+| `check_not_finished` | `document_faults` names it, because the check of the file had not finished by the tenth try. [processing.md](processing.md#when-the-check-does-not-finish) says more |
 | `document_not_checked` | `document_faults` is not known |
 | `reader_cannot_read`, `reader_did_not_answer` | `not_read` says so. [processing.md](processing.md#when-the-reader-does-not-answer) says when |
 | `supplier_missing`, `invoice_number_missing`, `order_number_missing`, `date_missing`, `currency_missing`, `tax_missing`, `total_missing` | The value is missing |
@@ -82,7 +83,7 @@ The pick follows from the invoice's `id`. The database makes the `id` when the i
 | `purchase_order_unknown` | No saved order has exactly this number |
 | `supplier_differs` | The order belongs to another supplier |
 | `currency_differs` | The order has another currency |
-| `possible_duplicate` | Another invoice from the supplier that has been matched, and is not rejected, has the same number |
+| `possible_duplicate` | Another invoice from the supplier that has been matched, and is not rejected, has the same number. [Duplicates](#duplicates) says when an invoice that waits is from the supplier |
 | `same_number_rejected` | An invoice with the same number has been rejected, and [the rejection saved](approval.md#rejecting) this supplier |
 | `bank_account_not_known` | `bank_accounts` is not known or is empty |
 | `bank_account_differs` | The file names another account than the supplier's saved one, also when it names both. Spaces and the letter case of A to Z do not count |
@@ -105,7 +106,7 @@ A rule that needs a missing value or an unknown record is left out, and the miss
 
 `match_invoice` does the rest in the caller's transaction. The isolation level has to be Read Committed, which is PostgreSQL's default. At any other level it stops with `WrongIsolationError` before it reads or saves anything, because a transaction at a higher level may not see what another matching used while it waited:
 
-1. It locks the invoice, the order's number, the order, its lines and the suppliers, always in that order. Two matchings therefore wait for each other and cannot lock each other out. A change to the order or the supplier waits too, or is finished first and counts. One that waits more than 5 seconds for a lock gets [503](sign-in.md#the-answers) and saves nothing.
+1. It locks the invoice, the invoice number, the order's number, the order, its lines and the suppliers, always in that order. Two matchings therefore wait for each other and cannot lock each other out. A change to the order or the supplier waits too, or is finished first and counts. One that waits more than 5 seconds for a lock gets [503](sign-in.md#the-answers) and saves nothing.
 2. It reads the confidence of each value from `value_sources`, for the version of the invoice that it has locked.
 3. It works out what is left: the quantity on the order line minus all rows for it in `purchase_order_line_uses`.
 4. It looks for a change of the supplier's account that no person has approved an invoice after. It does this after the supplier is locked, so a change that was saved while the matching waited counts.
@@ -125,4 +126,13 @@ The load locks the waiting invoices first and then the order's number, in the sa
 
 ## Duplicates
 
-The function `cleaned` in the database takes away letter case, spaces and punctuation, so that `D/17-a` and `d 17 A` are the same number. The matching sends the second one to a person. The database also has the unique index `approved_once`, on the supplier and the cleaned number of approved invoices. It refuses a second approved copy from any program, also when the two arrive at the same time. It also refuses to approve an invoice without a supplier or a number.
+The function `cleaned` in the database takes away letter case, spaces and punctuation, so that `D/17-a` and `d 17 A` are the same number. The matching sends the second one to a person. Two matchings with the same cleaned number wait for each other, so the second sees the first.
+
+Another invoice with the same number counts as the first one when it is not rejected and was saved with the supplier when it was last matched.
+
+The first may also have been matched before its supplier or its order was loaded. The matching of the second therefore looks at what is saved now too. An invoice with the same number that waits for a person also counts as the first one in these two cases, whichever supplier it was saved with:
+
+- It has the supplier's name, and its order is not from another supplier with that name.
+- Its order is from the supplier, and its name is not the name of another saved supplier.
+
+The database also has the unique index `approved_once`, on the supplier and the cleaned number of approved invoices. It refuses a second approved copy from any program, also when the two arrive at the same time. It also refuses to approve an invoice without a supplier or a number.

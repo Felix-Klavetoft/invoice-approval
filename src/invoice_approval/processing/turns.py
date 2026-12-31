@@ -13,6 +13,7 @@ PAUSES = (
     timedelta(hours=2),
 )
 MOST_TRIES = len(PAUSES) + 1
+MOST_TRIES_TO_CHECK = 2 * MOST_TRIES
 
 
 class Turn(NamedTuple):

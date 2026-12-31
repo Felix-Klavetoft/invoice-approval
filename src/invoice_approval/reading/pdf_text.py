@@ -13,7 +13,7 @@ from typing import Any, NamedTuple
 lazy from collections.abc import Callable, Generator
 lazy from multiprocessing.connection import Connection
 
-from invoice_approval.reading.reader import NotReadError, WhyNotRead
+from invoice_approval.reading.reader import NotFinishedError, NotReadError, WhyNotRead
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_UNPACKED_BYTES = 32 * 1024 * 1024
@@ -68,13 +68,13 @@ def run_within_limits[T](
     sender.close()
     try:
         if not receiver.poll(MAX_SECONDS):
-            raise NotReadError(too_slow)
+            raise NotFinishedError(too_slow)
         result: T | WhyNotRead = receiver.recv()
     except EOFError:
         process.join()
         is_out_of_memory = process.exitcode == EXIT_CODE_WHEN_OUT_OF_MEMORY
-        raise NotReadError(
-            WhyNotRead.TOO_MUCH_MEMORY if is_out_of_memory else WhyNotRead.NOT_A_PDF,
+        raise NotFinishedError(
+            WhyNotRead.TOO_MUCH_MEMORY if is_out_of_memory else WhyNotRead.STOPPED,
         ) from None
     finally:
         process.kill()
@@ -129,11 +129,17 @@ def _most_memory_used() -> int:
 def _open_and_run[T](task: Task[T], pdf: bytes) -> T:
     if _unpacks_to_too_much(pdf):
         raise NotReadError(WhyNotRead.TOO_MUCH_MEMORY)
-    try:
+    with errors_of_the_file():
         document = pdfium.PdfDocument(pdf)
-        if len(document) > MAX_PAGES:
-            raise NotReadError(WhyNotRead.TOO_MANY_PAGES)
-        return task(document)
+    if len(document) > MAX_PAGES:
+        raise NotReadError(WhyNotRead.TOO_MANY_PAGES)
+    return task(document)
+
+
+@contextmanager
+def errors_of_the_file() -> Generator[None]:
+    try:
+        yield
     except pdfium.PdfiumError as error:
         needs_password = error.err_code == functions.FPDF_ERR_PASSWORD
         raise NotReadError(
@@ -162,6 +168,7 @@ def character_at(text: PdfText, index: int) -> str:
     return chr(functions.FPDFText_GetUnicode(text, index))
 
 
+@errors_of_the_file()
 def letters_of(document: PdfDocument) -> Pages:
     texts = [page.get_textpage() for page in document]
     if sum(text.count_chars() for text in texts) > MAX_LETTERS:

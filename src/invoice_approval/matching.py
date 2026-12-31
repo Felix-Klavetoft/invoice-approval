@@ -23,6 +23,8 @@ from invoice_approval.rules import (
 )
 from invoice_approval.sources import find_unsure, read_sources
 
+APART_FROM_ORDER_NUMBERS = 1
+
 
 class Matching(Record):
     invoice_version: int
@@ -84,6 +86,7 @@ def lock_records(
     invoice_id: UUID,
     values: InvoiceValues,
 ) -> SavedRecords:
+    lock_invoice_number(connection, values.invoice_number)
     order = lock_order(connection, values.order_number)
     suppliers = connection.cursor(row_factory=class_row(KnownSupplier)).execute(
         """
@@ -110,9 +113,64 @@ def lock_records(
         """,
         [supplier_id, invoice_id, values.invoice_number],
     )
+    waits = has_a_waiting_copy(
+        connection,
+        invoice_id,
+        supplier_id,
+        values.invoice_number,
+    )
     account_changed = has_unapproved_account(connection, supplier_id)
     unsure = find_unsure(values, read_sources(connection, invoice_id))
-    return SavedRecords(order, supplier, exists, rejected, account_changed, unsure)
+    return SavedRecords(
+        order,
+        supplier,
+        same_number_exists=exists or waits,
+        same_number_rejected=rejected,
+        account_changed=account_changed,
+        unsure_values=unsure,
+    )
+
+
+def lock_invoice_number(
+    connection: psycopg.Connection,
+    invoice_number: str | None,
+) -> None:
+    connection.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended(cleaned(%s), %s))",
+        [invoice_number, APART_FROM_ORDER_NUMBERS],
+    )
+
+
+def has_a_waiting_copy(
+    connection: psycopg.Connection,
+    invoice_id: UUID,
+    supplier_id: UUID | None,
+    invoice_number: str | None,
+) -> bool:
+    [waits] = connection.cursor(row_factory=scalar_row).execute(
+        """
+        SELECT EXISTS (
+            SELECT FROM invoices AS other
+            JOIN suppliers AS supplier ON supplier.id = %s
+            LEFT JOIN purchase_orders ON order_number = read_values ->> 'order_number'
+            LEFT JOIN suppliers AS of_order ON of_order.id = purchase_orders.supplier_id
+            WHERE state = 'waiting_for_person' AND other.id <> %s
+                AND cleaned(read_values ->> 'invoice_number') = cleaned(%s)
+                AND CASE
+                    WHEN of_order.id = supplier.id THEN NOT EXISTS (
+                        SELECT FROM suppliers AS named
+                        WHERE cleaned(named.name) = cleaned(read_values ->> 'supplier')
+                            AND cleaned(named.name) <> cleaned(supplier.name)
+                    )
+                    ELSE cleaned(supplier.name) = cleaned(read_values ->> 'supplier')
+                        AND cleaned(supplier.name)
+                            IS DISTINCT FROM cleaned(of_order.name)
+                END
+        )
+        """,
+        [supplier_id, invoice_id, invoice_number],
+    )
+    return waits
 
 
 def has_unapproved_account(

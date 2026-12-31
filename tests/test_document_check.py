@@ -10,7 +10,7 @@ lazy from pathlib import Path
 
 import pytest
 
-from invoice_approval.reading import pdf_text
+from invoice_approval.reading import document_check, pdf_text
 from invoice_approval.reading.document_check import (
     DocumentCheck,
     check_document,
@@ -42,7 +42,11 @@ from tests.pdf_pages import (
     with_rows,
     write,
 )
+lazy from invoice_approval.reading.pdf_text import PdfDocument
 
+START = SpawnProcess.start
+STOPPED = "The process that opens the PDF stopped before it was done."
+NO_ROOM = "Failed to get bitmap buffer (null pointer returned)"
 SUPPLIER_ID, ORDER_ID, LINE_ID = UUID(int=1), UUID(int=2), UUID(int=3)
 NOT_CHECKED = (Reason.DOCUMENT_NOT_CHECKED, Reason.BANK_ACCOUNT_NOT_KNOWN)
 HIDDEN = (Reason.HIDDEN_TEXT, Reason.BANK_ACCOUNT_NOT_KNOWN)
@@ -142,6 +146,10 @@ def test_accounts_that_the_page_names_are_all_given() -> None:
         f"Bank account | {OTHER_IN_GROUPS}": both,
         f"{OTHER_IN_GROUPS}": both,
         f"{OTHER_IN_GROUPS}, or call us": both,
+        f"{OTHER_IN_GROUPS} | Tel: 0123456789": both,
+        f"{OTHER_IN_GROUPS}, Tel: 0123456789": both,
+        f"{OTHER_IN_GROUPS} | Thank you | BIC": both,
+        f"{SAVED} | Tel: 0123456789": None,
         SAVED: (SAVED,),
         "Payment details": None,
         "Our bank has changed, call us": None,
@@ -297,14 +305,56 @@ def test_a_document_that_does_not_call_itself_an_invoice_is_not_known() -> None:
     assert check_document(pdf) == DocumentCheck((), None)
 
 
-def test_a_file_that_takes_too_long_is_not_readable(
+def fail_to_read_a_font(_pdf: PdfDocument) -> DocumentCheck:
+    raise OSError(5, "Input/output error")
+
+
+def fail_to_draw_a_page(_pdf: PdfDocument) -> DocumentCheck:
+    raise pdf_text.pdfium.PdfiumError(NO_ROOM)
+
+
+def start_and_kill(process: SpawnProcess) -> None:
+    START(process)
+    process.kill()
+
+
+@pytest.mark.parametrize(
+    ("fault", "why"),
+    [
+        ((SpawnProcess, "start", start_and_kill), STOPPED),
+        ((document_check, "_check", fail_to_read_a_font), STOPPED),
+        ((document_check, "_check", fail_to_draw_a_page), STOPPED),
+        (
+            (pdf_text, "MAX_SECONDS", 0),
+            "It took too long to take the text from the PDF.",
+        ),
+        pytest.param(
+            (pdf_text, "MAX_MEMORY_BYTES", -1),
+            "The PDF needs too much memory to open.",
+            marks=pytest.mark.skipif(
+                sys.platform == "win32",
+                reason="no memory limit on Windows",
+            ),
+        ),
+    ],
+    ids=["killed", "font", "drawing", "time", "memory"],
+)
+def test_a_check_that_does_not_finish_says_nothing_about_the_file(
+    fault: tuple[object, str, object],
+    why: str,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(pdf_text, "MAX_SECONDS", 0)
+    invoice = tmp_path / "invoice.pdf"
+    invoice.write_bytes(with_rows("Credit note"))
+    monkeypatch.setattr(*fault)
 
-    check = check_document(with_rows("Thank you"))
+    with pytest.raises(SystemExit) as stopped:
+        main([str(invoice)])
 
-    assert check == NOT_READABLE_CHECK
+    assert stopped.value.code == f"The file was not checked. {why}"
+    assert not capsys.readouterr().out
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no pthread_kill")

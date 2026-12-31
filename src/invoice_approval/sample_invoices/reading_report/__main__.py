@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
+from secrets import token_hex
 lazy from collections.abc import Mapping, Sequence
 
 from pydantic import TypeAdapter, ValidationError
@@ -15,6 +16,7 @@ from invoice_approval.reading.reader import (
     Companies,
     InvoiceReading,
     NextStep,
+    NotFinishedError,
     NotReadError,
     WhyNotRead,
 )
@@ -212,9 +214,13 @@ def _write(report: Path, samples: Samples, run: Run, progress: Progress) -> None
         [_check(samples, sample, progress) for sample in samples.answers],
         {file: attempt.seconds for file, attempt in progress.attempts.items()},
     )
-    unfinished = Path(f"{report}.new")
-    unfinished.write_text(text, encoding="utf-8")
-    unfinished.replace(report)
+    unfinished = report.with_name(f"{token_hex(8)}.new")
+    try:
+        with unfinished.open("x", encoding="utf-8") as file:
+            file.write(text)
+        unfinished.replace(report)
+    finally:
+        unfinished.unlink(missing_ok=True)
     progress.delete()
     sys.stdout.write(f"Wrote {report}\n")
 
@@ -225,7 +231,13 @@ def _check(
     progress: Progress,
 ) -> CheckedInvoice:
     result = progress.attempts[sample.file].result
-    of_the_file = check_document(samples.pdfs[sample.file])
+    try:
+        of_the_file = check_document(samples.pdfs[sample.file])
+    except NotFinishedError as error:
+        sys.exit(
+            f"{sample.file} was not checked. {error.why.message} What was read is "
+            "saved. Run the same command again to go on.",
+        )
     return check(sample, result, samples.register.decide(result, of_the_file))
 
 

@@ -14,6 +14,8 @@ from invoice_approval.database import transaction
 from tests import callers
 lazy from integration.server import Server
 
+LONGEST_WAIT_FOR_A_LOCK = "30s"
+
 
 @pytest.fixture(scope="session")
 def server() -> Iterator[Server]:
@@ -26,6 +28,7 @@ def service_settings(server: Server, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PGHOST", "127.0.0.1")
     monkeypatch.setenv("PGPORT", str(server.port))
     monkeypatch.setenv("PGPASSWORD", server.service_password)
+    monkeypatch.setenv("PGOPTIONS", f"-c lock_timeout={LONGEST_WAIT_FOR_A_LOCK}")
     monkeypatch.setenv("DELIVERY_KEY", callers.DELIVERY_KEY)
 
 

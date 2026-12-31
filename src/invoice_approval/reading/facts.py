@@ -87,7 +87,8 @@ def _is_the_only_kind_of_date(
         for each in labelled
         if each.label is Label.MAYBE_INVOICE_DATE and each.values
     ]
-    return bool(maybe) and all(
+    has_a_date = any(find_dates(value.text) for each in maybe for value in each.values)
+    return has_a_date and all(
         each.segment.row < first_table_row
         and all(value.segment.row == each.segment.row for value in each.values)
         and document.above(each.segment) not in without_value

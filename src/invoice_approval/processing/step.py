@@ -11,6 +11,7 @@ from invoice_approval.database import transaction
 from invoice_approval.matching import match_invoice, save_values
 from invoice_approval.processing.turns import (
     MOST_TRIES,
+    MOST_TRIES_TO_CHECK,
     PAUSES,
     Turn,
     give_back,
@@ -22,6 +23,7 @@ from invoice_approval.reading.reader import (
     Companies,
     InvoiceReading,
     NextStep,
+    NotFinishedError,
     NotReadError,
     words_in,
 )
@@ -31,8 +33,8 @@ from invoice_approval.sources import save_sources, take_from
 lazy from invoice_approval.reading.reader import Reader
 
 CALLER = "processing"
-NOT_CHECKED = DocumentCheck(bank_accounts=None, document_faults=None)
 NEVER_READ = frozenset({DocumentFault.HIDDEN_TEXT, DocumentFault.NOT_READABLE})
+NOT_FINISHED = DocumentCheck(None, (DocumentFault.CHECK_NOT_FINISHED,))
 ACCOUNTS = TypeAdapter(tuple[Text, ...])
 
 
@@ -52,9 +54,7 @@ def process_next(reader: Reader, own_names: tuple[str, ...]) -> Outcome | None:
         turn = take_turn(connection)
     if turn is None:
         return None
-    if turn.tries > MOST_TRIES:
-        return save(turn, NOT_CHECKED, NotRead.READER_DID_NOT_ANSWER)
-    check = NOT_CHECKED
+    check: DocumentCheck | None = None
     try:
         pdf, companies = without_details(lambda: load(turn, own_names))
         check = without_details(lambda: check_document(pdf))
@@ -63,6 +63,8 @@ def process_next(reader: Reader, own_names: tuple[str, ...]) -> Outcome | None:
         )
     except BrokenError as error:
         fault = f"It stopped with {error}."
+    except NotFinishedError as error:
+        fault = error.why.message
     except KeyboardInterrupt:
         with transaction(CALLER) as connection:
             give_back(connection, turn)
@@ -73,7 +75,7 @@ def process_next(reader: Reader, own_names: tuple[str, ...]) -> Outcome | None:
 def without_details[Answer](work: Callable[[], Answer]) -> Answer:
     try:
         return work()
-    except psycopg.OperationalError:
+    except psycopg.OperationalError, NotFinishedError:
         raise
     except Exception as error:
         raise BrokenError(type(error).__name__) from error
@@ -94,6 +96,8 @@ def read_and_match(
 ) -> Outcome:
     if NEVER_READ.intersection(check.document_faults or ()):
         return save(turn, check, None)
+    if turn.tries > MOST_TRIES:
+        return save(turn, check, NotRead.READER_DID_NOT_ANSWER)
     try:
         reading = reader.read(pdf, companies)
     except NotReadError as error:
@@ -105,18 +109,26 @@ def read_and_match(
     return save(turn, check, reading)
 
 
-def try_again(turn: Turn, check: DocumentCheck, fault: str) -> Outcome:
-    if turn.tries >= MOST_TRIES:
-        outcome = save(turn, check, NotRead.READER_DID_NOT_ANSWER)
+def try_again(turn: Turn, check: DocumentCheck | None, fault: str) -> Outcome:
+    if turn.tries < MOST_TRIES:
+        pause = PAUSES[turn.tries - 1]
+        next_try = f"Try {turn.tries} of {MOST_TRIES}, the next one in {pause}"
+    elif check is None and turn.tries < MOST_TRIES_TO_CHECK:
+        pause = PAUSES[-1]
+        next_try = (
+            "The file is not checked, so no person gets the invoice yet. The next try"
+            f" is in {pause}"
+        )
+    else:
+        outcome = (
+            save(turn, NOT_FINISHED, None)
+            if check is None
+            else save(turn, check, NotRead.READER_DID_NOT_ANSWER)
+        )
         return outcome._replace(about=f"{fault} {outcome.about}")
-    pause = PAUSES[turn.tries - 1]
     with transaction(CALLER) as connection:
         put_off(connection, turn, pause)
-    return Outcome(
-        turn.invoice_id,
-        f"{fault} Try {turn.tries} of {MOST_TRIES}, the next one in {pause}",
-        is_put_off=True,
-    )
+    return Outcome(turn.invoice_id, f"{fault} {next_try}", is_put_off=True)
 
 
 def save(

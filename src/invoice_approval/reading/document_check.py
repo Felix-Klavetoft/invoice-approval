@@ -10,7 +10,7 @@ from invoice_approval.reading.accounts import find_accounts
 from invoice_approval.reading.page import lay_out
 from invoice_approval.reading.page_picture import Sight, look_at
 from invoice_approval.reading.pdf_text import run_within_limits
-from invoice_approval.reading.reader import NotReadError
+from invoice_approval.reading.reader import NotFinishedError, NotReadError
 from invoice_approval.reading.several_invoices import (
     has_several_invoices,
     names_itself_an_invoice,
@@ -33,6 +33,8 @@ NOT_READABLE = DocumentCheck(None, (DocumentFault.NOT_READABLE,))
 def check_document(pdf: bytes) -> DocumentCheck:
     try:
         return run_within_limits(_check, pdf)
+    except NotFinishedError:
+        raise
     except NotReadError:
         return NOT_READABLE
 
@@ -72,6 +74,8 @@ def main(arguments: Sequence[str] | None = None) -> None:
     except KeyboardInterrupt:
         sys.stderr.write("Stopped.\n")
         sys.exit(EXIT_CODE_WHEN_STOPPED)
+    except NotFinishedError as error:
+        sys.exit(f"The file was not checked. {error.why.message}")
     result = TypeAdapter(DocumentCheck).dump_json(check, indent=2)
     sys.stdout.write(result.decode() + "\n")
 

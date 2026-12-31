@@ -39,6 +39,7 @@ ReasonWords = Table(
     {code: "hidden_text", text: "The file has text that the page does not show."},
     {code: "not_readable", text: "The file could not be opened and checked."},
     {code: "payment_made", text: "The page mentions a payment, a deposit or a balance."},
+    {code: "check_not_finished", text: "The check of the file did not finish."},
     {code: "document_not_checked", text: "The page could not be compared with the text in the file."},
     {code: "reader_cannot_read", text: "The reader could not read the file."},
     {code: "reader_did_not_answer", text: "The reader did not answer."},

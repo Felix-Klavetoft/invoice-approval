@@ -340,6 +340,51 @@ def test_two_copies_at_once_on_different_orders_give_one_approved(
         )
 
 
+@pytest.mark.parametrize("missing", ["order_number", "supplier"])
+def test_a_copy_waits_when_the_first_was_matched_before_its_supplier_was_loaded(
+    admin: psycopg.Connection,
+    missing: str,
+) -> None:
+    name = f"Pear {missing}"
+    first = read(values(name, "1/7").model_copy(update={missing: None}))
+    match_alone(first)
+    load(name)
+
+    matching = match_alone(read(values(name, "17")))
+
+    assert state_of(admin, first) == "waiting_for_person"
+    assert matching.reasons == ("possible_duplicate",)
+
+
+def test_the_same_number_from_two_suppliers_with_one_name_is_no_copy(
+    admin: psycopg.Connection,
+) -> None:
+    load("Samphire")
+    load("SAMPHIRE")
+    first = read(values("Samphire", "17", quantity=11))
+    match_alone(first)
+
+    matching = match_alone(read(values("SAMPHIRE", "17")))
+
+    assert state_of(admin, first) == "waiting_for_person"
+    assert matching.reasons == ()
+
+
+def test_a_copy_waits_for_a_first_one_that_is_matched_while_its_supplier_is_loaded(
+    admin: psycopg.Connection,
+) -> None:
+    first = read(values("Tamarind", "17").model_copy(update={"order_number": None}))
+    second = read(values("Tamarind", "17"))
+
+    def match_first_and_load(held: psycopg.Connection) -> None:
+        match_invoice(held, first)
+        load("Tamarind")
+
+    matching = match_while(match_first_and_load, second, admin)
+
+    assert matching.reasons == ("possible_duplicate",)
+
+
 def test_an_order_that_changes_during_the_matching_is_matched_as_changed(
     admin: psycopg.Connection,
 ) -> None:

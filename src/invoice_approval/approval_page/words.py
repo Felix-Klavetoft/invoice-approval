@@ -16,6 +16,7 @@ REASONS = {
     "hidden_text": "The file has text that the page does not show.",
     "not_readable": "The file could not be opened and checked.",
     "payment_made": "The page mentions a payment, a deposit or a balance.",
+    "check_not_finished": "The check of the file did not finish.",
     "document_not_checked": "The page could not be compared with the text in the file.",
     "reader_cannot_read": "The reader could not read the file.",
     "reader_did_not_answer": "The reader did not answer.",

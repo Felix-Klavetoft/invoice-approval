@@ -895,7 +895,8 @@
               "several_invoices",
               "hidden_text",
               "not_readable",
-              "payment_made"
+              "payment_made",
+              "check_not_finished"
             ]
           },
           "description": "What the check of the file found. Empty when the file was not checked.",
@@ -1539,6 +1540,7 @@
         "hidden_text",
         "not_readable",
         "payment_made",
+        "check_not_finished",
         "document_not_checked",
         "reader_cannot_read",
         "reader_did_not_answer",

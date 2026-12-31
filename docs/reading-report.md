@@ -68,6 +68,7 @@ It does not go on when the reader, the full name of the model, the options, the 
 | --- | --- |
 | It has to go to a person, such as when the model's answer does not follow the format | It counts as not read |
 | The gateway or Foundry takes longer than the time limit | It counts as not read |
+| The check of a PDF file does not finish | The program stops with exit code 1 and names the invoice. What was read is saved. Run the same command again |
 | The service is down, is full, has reached a limit or refuses the key | The program stops with exit code 1 and names the invoice. Correct the fault and run the same command again |
 
 ## The held-back invoices

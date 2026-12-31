@@ -41,7 +41,7 @@ This program takes each invoice that has been handed in, checks its PDF file, re
 
 An invoice goes through on its own only when its total is under 5000, each value has a confidence of `high` or `medium`, and it agrees with the order and the supplier. An invoice with an amount of its own for freight or a discount goes to a person, also when it is right, unless that amount is a line in the item table and the order has the same line. [matching.md](matching.md) has all the rules, and [reading.md](reading.md#tax-and-total) the exceptions for such amounts.
 
-The program goes through the queue once. With `--keep-going` it looks for new invoices until you stop it. You can stop it at any time and run it again: an invoice is not approved twice, and it uses its order once. [The export](approval.md#the-export) can write the same file once more after a stop. If the reader does not answer, the invoice stays in the queue and is tried again later, and after five tries it goes to a person.
+The program goes through the queue once. With `--keep-going` it looks for new invoices until you stop it. You can stop it at any time and run it again: an invoice is not approved twice, and it uses its order once. [The export](approval.md#the-export) can write the same file once more after a stop. If the reader does not answer, the invoice stays in the queue and is tried again later, and [after five tries](#when-the-reader-does-not-answer) it goes to a person.
 
 ## The steps for one invoice
 
@@ -69,13 +69,22 @@ An invoice stays in the state `received` while a reader is down, full or slow. I
 | The reader does not answer, is full or is too slow | Puts the invoice off and takes the next one |
 | The reader cannot read the file, or its answer does not follow the format | Sends the invoice to a person with the reason `reader_cannot_read` |
 | The key is refused, or another setting of the reader is wrong | Puts the invoice off and stops with exit code 1, so that the rest of the queue uses no tries |
-| The program itself fails on an invoice | Prints the kind of error without its text, and puts the invoice off. What [the check of the file](document-check.md) had found is kept for the person who gets the invoice after the fifth try |
-| The program is killed | The try counts. After five, the next run sends the invoice to a person without reading it |
+| The program itself fails on an invoice | Prints the kind of error without its text, and puts the invoice off. The person who gets the invoice after the fifth try also gets what [the check of the file](document-check.md) found |
+| The check of the file does not finish | Puts the invoice off, [up to ten tries](#when-the-check-does-not-finish) |
+| The program is killed | The try counts. After five, the next run checks the file and sends the invoice to a person without asking the reader |
 | The database does not answer | Stops with exit code 1. With `--keep-going` it tries again after five seconds |
 
 A person can fill in the values by hand with [a correction](approval.md#correcting), which also takes away the two reasons about the reader. The program never takes up an invoice again that a person has.
 
 It prints the id of each invoice with its state and reasons. It prints no key and no text from an invoice.
+
+### When the check does not finish
+
+The check finds what a person cannot approve, such as a credit note. A person therefore gets an invoice only when [the check of its file](document-check.md) has finished, or when it has not finished by the tenth try.
+
+A check that takes too long, needs too much memory or is stopped says nothing about the file. The invoice then stays in the state `received`. After the fifth try it is tried every 2 hours. If the check then finishes, the invoice goes to a person without the reader being asked.
+
+If the check does not finish in the tenth try either, the invoice goes to a person with the reason `check_not_finished`. [It can only be rejected](approval.md#approving). The same file does not become a new invoice when it is [handed in again](inbox.md), so ask the supplier for a new file if the invoice is right.
 
 ## Exit codes
 

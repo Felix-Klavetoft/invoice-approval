@@ -90,6 +90,10 @@ class WhyNotRead(Enum):
         "The PDF needs too much memory to open.",
         NextStep.SEND_TO_PERSON,
     )
+    STOPPED = (
+        "The process that opens the PDF stopped before it was done.",
+        NextStep.SEND_TO_PERSON,
+    )
     NO_TEXT = "The PDF has no text. It may be a scan.", NextStep.SEND_TO_PERSON
     TOO_LONG_FOR_MODEL = (
         "The invoice has more text than the model can take.",
@@ -157,6 +161,10 @@ class NotReadError(Exception):
     def __init__(self, why: WhyNotRead) -> None:
         super().__init__(f"{why.message} {why.next_step.value}")
         self.why = why
+
+
+class NotFinishedError(NotReadError):
+    pass
 
 
 class CompaniesError(ValueError):

@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
+from multiprocessing.context import SpawnProcess
 from operator import attrgetter
 from threading import Barrier
 from typing import Any, NamedTuple
@@ -14,8 +15,9 @@ lazy from uuid import UUID
 import pytest
 lazy import psycopg
 lazy from fastapi.testclient import TestClient
+lazy from httpx2 import Response
 
-from integration.test_approval import approve, correct
+from integration.test_approval import approve, correct, reject
 from integration.test_emails import email, invoice_ids, rows_in_history
 from integration.test_inbox import run as hand_in
 from invoice_approval import export, sample_email
@@ -81,6 +83,7 @@ lazy from tests.gateway_stand_in import StandIn
 OWN_NAMES = (BUYER.name,)
 ARGUMENTS = ["--own-name", BUYER.name]
 SAMPLES_FOR_EACH_READER = 12
+TRIES_TO_CHECK = 10
 NOTHING_READ = {
     "supplier_missing",
     "invoice_number_missing",
@@ -261,7 +264,11 @@ def an_invoice(number: int) -> model.Invoice:
     )
 
 
-def arrive(delivery: TestClient, *numbers: int) -> list[Arrived]:
+def arrive(
+    delivery: TestClient,
+    *numbers: int,
+    document: classic.Document = classic.Document.INVOICE,
+) -> list[Arrived]:
     invoices = [an_invoice(number) for number in numbers]
     orders = tuple(
         model.PurchaseOrder(
@@ -274,7 +281,9 @@ def arrive(delivery: TestClient, *numbers: int) -> list[Arrived]:
         for invoice in invoices
     )
     load_orders((SUPPLIER,), orders)
-    files = [(f"{invoice.number}.pdf", drawn(invoice)) for invoice in invoices]
+    files = [
+        (f"{invoice.number}.pdf", drawn(invoice, document)) for invoice in invoices
+    ]
     ids = invoice_ids(delivery.post("/emails", json=email(*files)))
     return [
         Arrived(new_id, invoice)
@@ -282,10 +291,37 @@ def arrive(delivery: TestClient, *numbers: int) -> list[Arrived]:
     ]
 
 
-def drawn(invoice: model.Invoice) -> bytes:
+def drawn(
+    invoice: model.Invoice,
+    document: classic.Document = classic.Document.INVOICE,
+) -> bytes:
     sheet = Sheet()
-    classic.draw(sheet, invoice)
+    classic.draw(sheet, invoice, document)
     return sheet.finish()
+
+
+def fill_in(person: TestClient, arrived: Arrived) -> Response:
+    invoice = arrived.invoice
+    return correct(
+        person,
+        arrived.id,
+        supplier=invoice.supplier.name,
+        invoice_number=invoice.number,
+        order_number=invoice.order_number,
+        date=invoice.date.isoformat(),
+        currency=invoice.currency,
+        lines=[
+            {
+                "description": line.description,
+                "quantity": str(line.quantity),
+                "unit_price": str(line.unit_price),
+                "amount": str(line.amount),
+            }
+            for line in invoice.lines
+        ],
+        tax=str(invoice.tax),
+        total=str(invoice.total),
+    )
 
 
 def copy_the_page(request: Request) -> Reply:
@@ -741,7 +777,8 @@ def test_a_reader_that_is_down_is_tried_again_and_then_a_person_takes_over(
     omar: TestClient,
     admin: psycopg.Connection,
 ) -> None:
-    [(invoice_id, invoice)] = arrive(delivery, 61041)
+    [arrived] = arrive(delivery, 61041)
+    invoice_id = arrived.id
     down = FailingReader(NotReadError(WhyNotRead.GATEWAY_DOWN))
     pauses: list[float] = []
 
@@ -765,54 +802,118 @@ def test_a_reader_that_is_down_is_tried_again_and_then_a_person_takes_over(
     assert opened(vera, invoice_id)["values"]["bank_accounts"] == [
         SUPPLIER.bank_account,
     ]
-    [line] = invoice.lines
-    corrected = correct(
-        vera,
-        invoice_id,
-        supplier=SUPPLIER.name,
-        invoice_number=invoice.number,
-        order_number=invoice.order_number,
-        date=invoice.date.isoformat(),
-        currency=invoice.currency,
-        lines=[
-            {
-                "description": line.description,
-                "quantity": str(line.quantity),
-                "unit_price": str(line.unit_price),
-                "amount": str(line.amount),
-            },
-        ],
-        tax=str(invoice.tax),
-        total=str(invoice.total),
-    )
+    corrected = fill_in(vera, arrived)
     by_vera = {"corrected_by": f"user {VERA}"}
     sources = opened(omar, invoice_id)["sources"]
     assert corrected.json()["state"] == "approved"
     assert sources["total"] == sources["lines"][0]["amount"] == by_vera
 
 
-def test_an_invoice_whose_runs_all_died_goes_to_a_person(
+def test_a_credit_note_whose_runs_all_died_can_only_be_rejected(
     delivery: TestClient,
     vera: TestClient,
     admin: psycopg.Connection,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    [(invoice_id, invoice)] = arrive(delivery, 61051)
-    perfect = PerfectReader(invoice)
+    [arrived] = arrive(delivery, 61051, document=classic.Document.CREDIT_NOTE)
+    perfect = PerfectReader(arrived.invoice)
 
     with monkeypatch.context() as patch:
-        patch.setattr(step, "check_document", stop)
+        patch.setattr(perfect, "read", stop)
         for _ in range(MOST_TRIES):
             with pytest.raises(StoppedError):
                 process_next(perfect, OWN_NAMES)
             end_every_turn(admin)
         assert process_next(perfect, OWN_NAMES) is not None
+    reasons = reasons_of(vera, arrived.id)
+    fill_in(vera, arrived)
+    approved = approve(vera, arrived.id)
 
-    assert reasons_of(vera, invoice_id) == NOTHING_READ | {
-        "reader_did_not_answer",
-        "document_not_checked",
+    assert approved.status_code == 409
+    assert "credit_note" in approved.json()["detail"]
+    assert reasons >= NOTHING_READ | {"reader_did_not_answer", "credit_note"}
+    after = opened(vera, arrived.id)
+    assert after["state"] == "waiting_for_person"
+    assert after["review"]["can_only_be_rejected"]
+
+
+def test_a_file_that_cannot_be_checked_goes_to_no_person_until_it_is_checked(
+    delivery: TestClient,
+    vera: TestClient,
+    admin: psycopg.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    [arrived] = arrive(delivery, 61052)
+    perfect = PerfectReader(arrived.invoice)
+    told: list[str] = []
+
+    with monkeypatch.context() as patch:
+        patch.setattr(step, "check_document", fail)
+        for _ in range(MOST_TRIES + 1):
+            outcome = process_next(perfect, OWN_NAMES)
+            assert outcome is not None
+            assert outcome.is_put_off
+            told.append(outcome.about)
+            end_every_turn(admin)
+    states = states_of(vera, arrived.id)
+    assert process_next(perfect, OWN_NAMES) is not None
+
+    not_checked = (
+        "It stopped with ValueError. The file is not checked, so no person gets the"
+        " invoice yet. The next try is in 2:00:00"
+    )
+    assert told[-3:] == [
+        "It stopped with ValueError. Try 4 of 5, the next one in 2:00:00",
+        not_checked,
+        not_checked,
+    ]
+    assert states == ["received"]
+    assert reasons_of(vera, arrived.id) == NOTHING_READ | {"reader_did_not_answer"}
+
+
+def test_a_credit_note_whose_check_never_finishes_can_only_be_rejected(
+    delivery: TestClient,
+    vera: TestClient,
+    admin: psycopg.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    [arrived] = arrive(delivery, 61053, document=classic.Document.CREDIT_NOTE)
+    perfect = PerfectReader(arrived.invoice)
+    start = SpawnProcess.start
+    told: list[str] = []
+
+    def start_and_kill(process: SpawnProcess) -> None:
+        start(process)
+        process.kill()
+
+    monkeypatch.setattr(SpawnProcess, "start", start_and_kill)
+    for tries in range(1, TRIES_TO_CHECK + 1):
+        assert states_of(vera, arrived.id) == ["received"], tries
+        outcome = process_next(perfect, OWN_NAMES)
+        assert outcome is not None
+        told.append(outcome.about)
+        end_every_turn(admin)
+    reasons = opened(vera, arrived.id)["review"]["reasons"]
+    fill_in(vera, arrived)
+    approved = approve(vera, arrived.id)
+    review = opened(vera, arrived.id)["review"]
+
+    stopped = "The process that opens the PDF stopped before it was done."
+    not_checked = (
+        f"{stopped} The file is not checked, so no person gets the invoice yet. The"
+        " next try is in 2:00:00"
+    )
+    handed_over = f"{stopped} waiting_for_person, {', '.join(reasons)}"
+    assert told[-2:] == [not_checked, handed_over]
+    assert not perfect.is_asked
+    assert set(reasons) == NOTHING_READ | {
+        "check_not_finished",
         "bank_account_not_known",
     }
+    assert approved.status_code == 409
+    assert "check_not_finished" in approved.json()["detail"]
+    assert review["can_only_be_rejected"]
+    assert reject(vera, arrived.id, "Not checked").json()["state"] == "rejected"
 
 
 @pytest.mark.parametrize("broken", ["reader", "saving"])

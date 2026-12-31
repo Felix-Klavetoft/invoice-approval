@@ -14,10 +14,13 @@ lazy from collections.abc import Callable, Mapping
 
 import pytest
 
-from invoice_approval.reading.reader import WhyNotRead
+from invoice_approval.reading.reader import NotFinishedError, WhyNotRead
 from invoice_approval.sample_invoices.answers import SampleAnswers
 from invoice_approval.sample_invoices.folder import write_sample_set
 from invoice_approval.sample_invoices.layouts import DEVELOPMENT_LAYOUTS
+from invoice_approval.sample_invoices.reading_report import (
+    __main__ as report_program,
+)
 from invoice_approval.sample_invoices.reading_report.__main__ import main
 from invoice_approval.sample_invoices.sample_set import make_sample_set
 from simulated_foundry.contents import read_folder
@@ -399,6 +402,24 @@ def test_a_stopped_run_goes_on_with_the_invoices_that_are_left(samples: Path) ->
     assert not again.files_asked_about
 
 
+def test_a_report_leaves_every_other_file_in_its_folder_as_it_was(
+    samples: Path,
+) -> None:
+    other_report = samples.parent / "report.md.new"
+    other_report.write_text("Another finished report", encoding="utf-8")
+
+    written = write_report(samples)
+
+    assert written.exit_code == 0
+    assert "| every layout | 6 | 6 (100.0%) |" in written.report
+    assert other_report.read_text(encoding="utf-8") == "Another finished report"
+    assert {path.name for path in samples.parent.iterdir()} == {
+        "report.md",
+        "report.md.new",
+        "samples",
+    }
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no pthread_kill")
 def test_ctrl_c_stops_at_once_and_keeps_what_was_read(
     samples: Path,
@@ -530,3 +551,24 @@ def test_the_other_reader_gets_the_same_kind_of_report(
     report = (tmp_path / "foundry.md").read_text(encoding="utf-8")
     assert "at a service on this computer, not Azure" in report
     assert "| every layout | 6 | 5 (83.3%) | 1 (16.7%) | 0 (0.0%) |" in report
+
+
+def test_a_file_whose_check_does_not_finish_stops_the_report_and_keeps_what_was_read(
+    samples: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def take_too_long(_pdf: bytes) -> None:
+        raise NotFinishedError(WhyNotRead.TOO_SLOW_TO_OPEN)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(report_program, "check_document", take_too_long)
+        stopped = write_report(samples)
+    finished = write_report(samples)
+
+    assert stopped.exit_code == (
+        "0001.pdf was not checked. It took too long to take the text from the PDF. "
+        "What was read is saved. Run the same command again to go on."
+    )
+    assert not stopped.report
+    assert finished.exit_code == 0
+    assert not finished.files_asked_about

@@ -146,7 +146,10 @@ def test_an_email_outside_the_limits_is_refused(
 
 @pytest.mark.parametrize(
     ("values", "field"),
-    [(VALUES | {"total": wrong}, "total") for wrong in (18.5, 18, True, "18,00", "NaN")]
+    [
+        (VALUES | {"total": wrong}, "total")
+        for wrong in (18.5, 18, True, "18,00", "NaN", "1_8", "\u0661\u0668")
+    ]
     + [(VALUES | {"date": wrong}, "date") for wrong in (0, "0", "1999-12-31")]
     + [
         ({name: VALUES[name] for name in VALUES if name != "tax"}, "tax"),

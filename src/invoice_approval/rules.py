@@ -2,7 +2,7 @@ import re
 import unicodedata
 from collections import defaultdict
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from enum import StrEnum
 from string import ascii_lowercase, ascii_uppercase
 from typing import Annotated, NamedTuple
@@ -14,13 +14,15 @@ from pydantic import BeforeValidator, Field, PlainSerializer
 from invoice_approval.confidence import Confidence
 from invoice_approval.records import Currency, Record, SavedText
 
-RULES_VERSION = 3
+RULES_VERSION = 4
 SURE_ENOUGH = frozenset({Confidence.HIGH, Confidence.MEDIUM})
 ROUNDING = Decimal("0.005")
 LARGEST_TAX_SHARE = Decimal("0.27")
 TOTAL_FOR_A_PERSON = Decimal(5000)
 TOTAL_FOR_TWO_PEOPLE = Decimal(10000)
 ONE_CHECK_IN = 20
+DIGITS_IN_AN_AMOUNT = 28
+DIGITS_IN_A_SUM = 6 * DIGITS_IN_AN_AMOUNT
 WRITTEN_DATE = re.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}")
 ASCII_UPPERCASE = str.maketrans(ascii_lowercase, ascii_uppercase)
 
@@ -31,6 +33,12 @@ class DocumentFault(StrEnum):
     HIDDEN_TEXT = "hidden_text"
     NOT_READABLE = "not_readable"
     PAYMENT_MADE = "payment_made"
+    CHECK_NOT_FINISHED = "check_not_finished"
+
+
+NEVER_APPROVED = frozenset(
+    {DocumentFault.CREDIT_NOTE, DocumentFault.CHECK_NOT_FINISHED},
+)
 
 
 class NotRead(StrEnum):
@@ -44,6 +52,7 @@ class Reason(StrEnum):
     HIDDEN_TEXT = "hidden_text"
     NOT_READABLE = "not_readable"
     PAYMENT_MADE = "payment_made"
+    CHECK_NOT_FINISHED = "check_not_finished"
     DOCUMENT_NOT_CHECKED = "document_not_checked"
     READER_CANNOT_READ = "reader_cannot_read"
     READER_DID_NOT_ANSWER = "reader_did_not_answer"
@@ -111,7 +120,9 @@ A_PERSON_MAY_ACCEPT = frozenset(
 
 
 def exact_amount(value: object) -> object:
-    if isinstance(value, Decimal | str):
+    if isinstance(value, Decimal) or (
+        isinstance(value, str) and value.isascii() and "_" not in value
+    ):
         return value
     message = 'must be text such as "1250.50"'
     raise ValueError(message)
@@ -133,7 +144,7 @@ def written_date(value: object) -> object:
 type Amount = Annotated[
     Decimal,
     BeforeValidator(exact_amount, json_schema_input_type=str),
-    Field(max_digits=28),
+    Field(max_digits=DIGITS_IN_AN_AMOUNT),
     PlainSerializer(plain_digits, when_used="json"),
 ]
 type WrittenDate = Annotated[date, BeforeValidator(written_date)]
@@ -210,6 +221,15 @@ def match(
     saved: SavedRecords,
     accepted: frozenset[Reason] = frozenset(),
 ) -> Match:
+    with localcontext(prec=DIGITS_IN_A_SUM):
+        return _match_exactly(invoice, saved, accepted)
+
+
+def _match_exactly(
+    invoice: InvoiceValues,
+    saved: SavedRecords,
+    accepted: frozenset[Reason],
+) -> Match:
     reasons = [
         *_of_the_document(invoice),
         *_missing(invoice),
@@ -234,8 +254,8 @@ def people_needed(invoice: InvoiceValues) -> int:
 
 def can_only_be_rejected(invoice: InvoiceValues) -> bool:
     accounts = {_compact(account) for account in invoice.bank_accounts or ()}
-    is_a_credit_note = DocumentFault.CREDIT_NOTE in (invoice.document_faults or ())
-    return is_a_credit_note or len(accounts) > 1
+    faults = NEVER_APPROVED.intersection(invoice.document_faults or ())
+    return bool(faults) or len(accounts) > 1
 
 
 def is_same_account(one: str, other: str) -> bool:

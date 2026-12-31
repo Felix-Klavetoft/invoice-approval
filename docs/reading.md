@@ -144,6 +144,7 @@ A row in the item table with a number that the code cannot read stays as a line,
 | Larger than 5 MiB, more than 10 pages, more than 20,000 characters, or more than 10 seconds to take out the text | A person |
 | More than 32 MiB of content when it is unpacked. Only content packed with Flate, alone or inside ASCII85, is counted | A person |
 | More than 512 MiB of memory on top of what the process that opens the PDF had used at its start, on Linux and macOS. This is checked every 20 milliseconds, so the process can use more for a moment before it is stopped. Windows has no such limit | A person |
+| The process that opens the PDF stops before it is done | A person |
 | Not a PDF, broken, needs a password, or has no text | A person |
 | The invoice or the answer is too long for the model. The gateway takes 4,096 tokens for the question and the answer together, unless its settings say otherwise, and the answer has 1,024 of them | A person |
 | More than 100 line items | A person |

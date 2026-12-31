@@ -172,6 +172,7 @@ def test_a_difference_within_the_limits_goes_through(changes: Changes) -> None:
         ),
         (with_lines(paper(unit_price=Decimal("4.51"))), "line_sum_wrong"),
         ({"total": Decimal("150.01")}, "total_wrong"),
+        ({"tax": Decimal("1E-28"), "total": Decimal(125)}, "total_wrong"),
         ({"tax": Decimal("33.76"), "total": Decimal("158.76")}, "tax_too_high"),
     ],
 )

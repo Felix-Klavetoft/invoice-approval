@@ -27,22 +27,24 @@ It writes JSON:
 
 `null` means not known, and an empty list means none. The faults are a file that cannot be read, hidden text, a credit note, several invoices in one file, and a payment that is already made. `ordinary.pdf` gives its account and no fault.
 
-The check compares a picture of the page with its text. Only text in the Liberation fonts can be compared today, so an invoice in another font does not pass. Its account is `null`, and so are its faults when none is found. The same goes for an invoice with a logo or a link. A number with eight digits or more, such as a long phone number, makes only the account `null`. [document-check.md](document-check.md) says what is checked and what is not.
+The check compares a picture of the page with its text. Only text in the Liberation fonts can be compared today, so an invoice in another font does not pass. Its account is `null`, and so are its faults when none is found. The same goes for an invoice with a logo or a link. A number with eight digits or more, such as a long phone number, makes only the account `null`, unless the file names two accounts. [document-check.md](document-check.md) says what is checked and what is not.
 
 ## What it gives
 
 | Value | Content |
 | --- | --- |
-| `bank_accounts` | Each account that the text names, once, without spaces. It is empty when the text has no account and no label for one. It is `null` when an account may be missing or only partly read, or when the page does not match its text |
+| `bank_accounts` | Each account that the text names, once, without spaces. It is empty when the text has no account and no label for one. It is `null` when the page does not match its text. It is also `null` when an account may be missing or only partly read, unless two different accounts were read in full |
 | `document_faults` | The faults below. It is empty when nothing is wrong. It is `null` when no fault was found but the check cannot be sure, because the page does not match its text or no text is a title such as `Invoice` |
 
 | Fault | When |
 | --- | --- |
-| `not_readable` | The file cannot be opened and checked within [the limits of the reader](reading.md#when-nothing-is-read), or has no text |
+| `not_readable` | The file is not a PDF, is broken, needs a password, has no text, or is larger or has more pages, characters or unpacked content than [the limits of the reader](reading.md#when-nothing-is-read) |
 | `hidden_text` | The page does not show a letter that the text has, or shows another one in its place |
 | `credit_note` | A row says `credit`, `refund` or `reversal`, also with spaces between the letters or inside a longer word |
 | `several_invoices` | There are signs of [more than one invoice](#several-invoices) |
 | `payment_made` | A text has [a word for a payment](#payments) and is not one of the harmless forms |
+
+A check that does not finish gives neither value, because it has not found anything about the file. That is when it takes more than 10 seconds, needs more memory than [the limit](reading.md#when-nothing-is-read), or when the process that opens the PDF stops or meets an error of its own. The command then writes the reason and ends with exit code 1, and [the processing](processing.md#when-the-check-does-not-finish) tries again.
 
 A page that does not match its text can still get a fault from the words in the text. `bank_accounts` is then `null`, which says that the page was not fully checked.
 
@@ -76,11 +78,11 @@ The check knows the seven font files in [src/invoice_approval/fonts](../src/invo
 ## Accounts
 
 - An account has the form of an IBAN in capital letters: two letters, two digits, and at least 11 more letters or digits. It is written in one piece or in groups of four with a space between them. A word that starts with a capital letter right after it, such as `BANK`, is not taken as a part of it, and makes the accounts not known. The check digits are not checked, because the sample accounts have `00` there.
-- It counts wherever it stands. Two different accounts are both given.
+- It counts wherever it stands. Two different accounts are both given, also when one of the signs below says that there may be one more. Two are enough to stop the invoice, and [no person can approve it](approval.md#approving).
 - A text with a word such as `bank`, `account`, `IBAN`, `BIC`, `sort code`, `remit` or `pay to` needs an account in the same text, just to the right of it or just below it. Otherwise the accounts are not known. An e-mail address does not count as such a word.
 - Eight digits or more in a row also make the accounts not known, with up to three other signs between two digits. So do two letters and two digits that stand alone, like the start of an account. Dates, amounts with two decimals and accounts that were read are left out.
 
-So a phone number or a VAT number with eight digits or more sends the invoice to a person, but `Tel: 555-0123` does not. A `BIC` in a text of its own to the right of the account sends it to a person too. In the same text as the account it does not when a sign such as a comma stands between them, as in `IBAN: ZZ00123456789012345678, BIC: ABCDZZ22`.
+So a phone number or a VAT number with eight digits or more sends an invoice with one account to a person, but `Tel: 555-0123` does not. A `BIC` in a text of its own to the right of the account sends it to a person too. In the same text as the account it does not when a sign such as a comma stands between them, as in `IBAN: ZZ00123456789012345678, BIC: ABCDZZ22`.
 
 ## Payments
 

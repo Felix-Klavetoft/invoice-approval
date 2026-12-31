@@ -8,7 +8,7 @@ from PIL import ImageOps
 lazy from PIL import Image
 
 from invoice_approval.reading.page_drawing import picture_of
-from invoice_approval.reading.pdf_text import run_within_limits
+from invoice_approval.reading.pdf_text import errors_of_the_file, run_within_limits
 from invoice_approval.reading.reader import WhyNotRead
 lazy from invoice_approval.reading.pdf_text import PdfDocument
 
@@ -39,6 +39,7 @@ def view_page(pdf: bytes, number: int) -> PageView | None:
     )
 
 
+@errors_of_the_file()
 def _view(document: PdfDocument, number: int) -> PageView | None:
     if number > len(document):
         return None
